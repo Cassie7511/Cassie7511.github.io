@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cassie's FinanceTracker — Hunter Delaney</title>
+  <link rel="stylesheet" href="../../style.css">
+  <style>
+    /* Scoped to this page: wide desktop screenshots, one per row. */
+    .shot { margin: 28px 0; }
+    .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .shot figcaption {
+      color: var(--muted);
+      font-size: 0.8rem;
+      text-align: center;
+      margin-top: 10px;
+    }
+
+    .how { display: grid; gap: 14px; margin-top: 10px; }
+    @media (min-width: 720px) { .how { grid-template-columns: 1fr 1fr; } }
+    .how .card { margin-bottom: 0; }
+    .how h3 { margin-bottom: 6px; }
+    /* Same look as the nav links; the shared sheet only styles those. */
+    .how a { color: var(--pink); text-decoration: none; border-bottom: 1px solid transparent; }
+    .how a:hover { color: var(--pink-dim); border-bottom-color: var(--pink-dim); }
+  </style>
+</head>
+<body class="wide">
+
+  <header>
+    <h1><a class="home-link" href="../../index.html">Hunter <span class="accent">Delaney</span></a></h1>
+    <nav><a href="../../index.html">&larr; back to all projects</a></nav>
+  </header>
+
+  <main>
+    <section>
+      <h2><span class="accent">#</span> Cassie's FinanceTracker</h2>
+      <p class="tags" style="display:block;margin:-8px 0 12px;">Python &middot; Streamlit &middot; SQLite &middot; pandas &middot; Plotly</p>
+      <p>
+        A private personal-finance dashboard. It imports Wells Fargo statement downloads,
+        sorts every transaction into a category, and shows where the money goes, net worth
+        across every account, and how an Edward Jones portfolio has grown compared with what
+        was deposited.
+      </p>
+      <p class="note">
+        It runs only on my own PC with my real bank data, so there's no live link and the code
+        is in a private repository. Every screenshot here uses a made-up year of demo data.
+      </p>
+    </section>
+
+    <figure class="shot">
+      <img src="screens/overview.webp" alt="The Overview page: a pink net worth figure of $41,215.10 with each account's balance, a period picker, six totals for November 2026 (income, rent and utilities, spending, invested, investment value and net) and four smaller stats." width="1080" height="525">
+      <figcaption>Net worth across every account, then the month's totals</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <img src="screens/portfolio.webp" alt="The Portfolio section: a boxed $12,767.13 value, up $4,267.13 over the year, split into $3,000 of deposits and $1,267.13 from the market, above a stock-style line chart of value against a dashed deposits line." width="1080" height="668" loading="lazy">
+      <figcaption>Investments like a trading app: value against deposits, so market growth shows on its own</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <img src="screens/breakdown.webp" alt="Two donut charts side by side: spending by category and spending by merchant, each with a legend listing amounts and shares." width="1080" height="457" loading="lazy">
+      <figcaption>Two breakdown panels, each a donut or bars; a category keeps its color whatever the period</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <img src="screens/trend.webp" alt="A stacked bar chart of monthly spending by category from December 2025 to November 2026." width="1080" height="424" loading="lazy">
+      <figcaption>Spending by category, month by month</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <img src="screens/transactions.webp" alt="The Transactions page: filters for month, accounts, categories and search above an editable table of transactions with merchant, amount, category and a transfer checkbox." width="1080" height="576" loading="lazy">
+      <figcaption>Every transaction, filterable; fix a category once and it can be remembered as a rule</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <img src="screens/accounts.webp" alt="The Accounts page: a card for Demo Checking showing its balance, a CSV upload box, and Set balance and Import history sections." width="1080" height="480" loading="lazy">
+      <figcaption>One card per account: imports, balance and history</figcaption>
+    </figure>
+
+    <section>
+      <h2><span class="accent">#</span> how it works</h2>
+
+      <div class="how">
+        <div class="card">
+          <h3>Bank files in, duplicates out</h3>
+          <p>
+            Each account takes its own Wells Fargo CSV downloads. Every transaction gets a
+            stable ID from its account, date, amount and description, so importing an
+            overlapping file adds nothing, while two identical same-day purchases both count.
+            Transfers between my own accounts are paired up and left out of income and spending.
+          </p>
+        </div>
+
+        <div class="card">
+          <h3>Rules, not guesswork</h3>
+          <p>
+            Categories come from text rules in layers: ones remembered from my own edits,
+            personal ones kept out of git, then general merchant rules. A category set by hand
+            is never overwritten. Recurring charges need a steady schedule, not just the same
+            price three times.
+          </p>
+        </div>
+
+        <div class="card">
+          <h3>Net worth from one number per account</h3>
+          <p>
+            Enter the balance the bank shows for any one day, and the app rolls it through the
+            transactions to every other day. Investment values come from statements, and the
+            portfolio splits its growth into deposits and market gains.
+          </p>
+        </div>
+
+        <div class="card">
+          <h3>Private by design</h3>
+          <p>
+            It only listens on this PC, and bank data and keys never enter the repository. The
+            466 automated tests run on synthetic statements. The look is
+            <a href="../night-sakura/index.html">Night Sakura</a>,
+            my VS Code theme, with chart colors checked for color-blind separation.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>&copy; 2026 Hunter Delaney</p>
+  </footer>
+
+</body>
+</html>
