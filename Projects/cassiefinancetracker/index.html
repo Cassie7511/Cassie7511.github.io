@@ -35,35 +35,33 @@
       <h2><span class="accent">#</span> Cassie's FinanceTracker</h2>
       <p class="tags" style="display:block;margin:-8px 0 12px;">Python &middot; Streamlit &middot; SQLite &middot; pandas &middot; Plotly</p>
       <p>
-        A private personal-finance dashboard. It syncs Wells Fargo transactions and balances,
-        sorts every transaction into a category, and shows where the money goes, net worth
-        across every account, and how an Edward Jones portfolio has grown compared with what
-        was deposited.
+        Private personal-finance dashboard: syncs bank transactions through Plaid, sorts
+        every transaction into a category with rules, and tracks net worth and an investment
+        portfolio against its deposits. Shown with made-up demo data.
       </p>
       <p class="note">
-        It runs locally on my own PC with my bank data from Plaid. The screenshots use made-up
-        demo data.
+        It runs locally on my own PC with my bank data from Plaid.
       </p>
     </section>
 
     <figure class="shot">
-      <img src="screens/overview.webp" alt="The Overview page as it opens, with the page list in the sidebar: a pink net worth figure of $41,215.10 with each account's balance, a period picker set to November 2026, six totals (income, rent and utilities, spending, invested, investment value and net) and four smaller stats, then the Portfolio section: a boxed $12,767.13 value, up $4,267.13 over the year, split into $3,000 of deposits and $1,267.13 from the market, above a stock-style line chart of value against a dashed deposits line." width="1080" height="1124">
-      <figcaption>The Overview as it opens: net worth, the month's totals, and the portfolio's value against what was deposited</figcaption>
+      <img src="screens/overview.webp" alt="The Overview page as it opens, with the sidebar resting as a rail of page icons: a note saying Up to date with Plaid, then a pink net worth figure of $41,175.34 as of Nov 30, 2026 with each account's value listed under it (Everyday Checking ending 2222 $21,660.00, Way2Save Savings ending 1111 $7,725.77, Active Cash Visa ending 1234 -$977.56, Edward Jones ending 4410 $12,767.13), a period picker set to November 2026, six totals (income, rent and utilities, spending, invested, investment value and net) and four smaller stats, then the Portfolio section: a boxed $12,767.13 value, up $4,267.13 (50.2%) over the year, split into $3,000 of deposits and $1,267.13 from the market, range buttons from 1M to All, and a stock-style line chart of the daily value against a dashed deposits line." width="1080" height="1748">
+      <figcaption>The Overview as it opens: net worth account by account, the month's totals, and the portfolio's value against what was deposited</figcaption>
     </figure>
 
     <figure class="shot">
-      <img src="screens/overview-more.webp" alt="The rest of the Overview page: two donut charts of spending by category and by merchant with legends, a stacked bar chart of monthly spending by category from December 2025 to November 2026, a table of top merchants, and a table of recurring charges with how often each comes and its yearly cost." width="1080" height="1306" loading="lazy">
+      <img src="screens/overview-more.webp" alt="The rest of the Overview page: two donut charts of November's $1,017.56 of spending, by category and by merchant, with legends, a stacked bar chart of monthly spending by category from December 2025 to November 2026, a table of top merchants, and a table of recurring charges with how often each comes and its yearly cost." width="1080" height="1706" loading="lazy">
       <figcaption>Further down: spending breakdowns, each category over time, top merchants and recurring charges</figcaption>
     </figure>
 
     <figure class="shot">
-      <img src="screens/transactions.webp" alt="The Transactions page: filters for month, accounts, categories and search above an editable table of transactions with merchant, amount, category and a transfer checkbox, a Save changes button, and a Category rules section." width="1080" height="655" loading="lazy">
+      <img src="screens/transactions.webp" alt="The Transactions page: filters for month, accounts, categories and search and a Show transfers switch above an editable table of November's 47 transactions from the synced accounts, with date, account, merchant, description, amount and category, a Save changes button, and a Category rules section." width="1080" height="865" loading="lazy">
       <figcaption>Every transaction, filterable; fix a category once and it can be remembered as a rule</figcaption>
     </figure>
 
     <figure class="shot">
-      <img src="screens/accounts.webp" alt="The Accounts page: cards for Demo Checking and Demo Savings, each with its balance, a CSV upload box, and Set balance and Import history sections, then a card for Edward Jones with its value and Update value and Past values sections." width="1080" height="1179" loading="lazy">
-      <figcaption>One card per account: imports, balance and history</figcaption>
+      <img src="screens/accounts.webp" alt="The Accounts page: a Sync now button and a Connect with Plaid section, then one card per account, each marked Synced from Plaid with when it last synced: Everyday Checking ending 2222 with a $21,660.00 balance, Way2Save Savings ending 1111 with $7,725.77, Active Cash Visa ending 1234 with $977.56 owed, each also with a CSV upload box and a Set balance section, and Edward Jones ending 4410 valued at $12,767.13, with Update value and Past values sections." width="1080" height="2110" loading="lazy">
+      <figcaption>One card per account, each synced through Plaid: balance, last sync and history</figcaption>
     </figure>
   </main>
 
