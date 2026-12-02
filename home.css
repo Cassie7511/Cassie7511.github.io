@@ -73,6 +73,9 @@ header h1 {
   margin-top: 10px;
   font-size: 1rem;
 }
+/* The current job sits above the school line, a step brighter. */
+.tagline.role { color: var(--text); }
+.tagline + .tagline { margin-top: 2px; }
 
 /* ---- nav: a sticky tab bar ---- */
 nav {
@@ -222,9 +225,8 @@ section h2 .accent { color: var(--pink-dim); }
   max-width: 62ch;
 }
 
-/* A quoted title reads as a string literal: sage. */
+/* The paper's quoted title: the same gray as the card text, set apart by italics. */
 .card .paper-title {
-  color: var(--sage);
   font-style: italic;
   margin-bottom: 8px;
 }
