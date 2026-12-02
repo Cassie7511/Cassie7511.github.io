@@ -1,0 +1,360 @@
+/* The homepage (index.html). Project pages keep style.css.
+   Laid out like the Night Sakura editor: near-black chrome (header, tab bar, status bar)
+   around a #17171a editor surface. */
+
+/* Night Sakura: night-sakura/palette.js (site, soft, codeRoles). */
+:root {
+  --chrome:   #0d0d0f;   /* site.bg: tab bar, status bar */
+  --editor:   #17171a;   /* site.surface: the editor */
+  --line:     #1f1a1d;   /* a pink-tinted line highlight on the editor */
+  --tab:      #17171a;
+  --border:   #2a2a2f;
+  --text:     #c9c9cf;
+  --muted:    #8a8a92;
+  --support:  #ececf0;   /* the theme's near-white for classes and built-ins */
+  --white:    #ffffff;
+  --pink:     #f6b3c5;   /* function names, cursor, markdown headings */
+  --pink-dim: #d98ba1;
+  --lavender: #c3a9ec;
+  --sage:     #b6cfa6;   /* strings */
+  --mint:     #a8d8c0;
+  --sky:      #a3c4f3;   /* money-dashboard's sky blue (theme.py PALETTE["sky"]) */
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+::selection { background: #f6b3c533; color: var(--white); }
+
+body {
+  background: var(--editor);
+  color: var(--text);
+  font-family: var(--sans);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap { max-width: 860px; margin: 0 auto; padding: 0 28px; }
+
+a:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; border-radius: 3px; }
+
+/* ---- header (chrome) ---- */
+.top { background: var(--chrome); }
+
+.top header { padding-top: 84px; padding-bottom: 40px; }
+
+header h1 {
+  color: var(--white);
+  font-size: clamp(2.3rem, 6.5vw, 3.1rem);
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.accent { color: var(--pink); }
+
+/* The theme's pink cursor: blinks a few times after the name loads, then goes. */
+.caret {
+  display: inline-block;
+  width: 3px;
+  height: 0.82em;
+  margin-left: 8px;
+  background: var(--pink);
+  vertical-align: -0.04em;
+  animation: blink 1.05s steps(1) 0.3s 4, caret-out 0.5s ease 4.6s forwards;
+}
+@keyframes blink     { 50% { opacity: 0; } }
+@keyframes caret-out { to { opacity: 0; } }
+
+.tagline {
+  color: var(--muted);
+  margin-top: 10px;
+  font-size: 1rem;
+}
+
+/* ---- nav: a sticky tab bar ---- */
+nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs a {
+  flex: none;
+  color: var(--muted);
+  text-decoration: none;
+  font-family: var(--mono);
+  font-size: 0.84rem;
+  padding: 11px 18px;
+  border-right: 1px solid var(--border);
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.tabs a:first-child { border-left: 1px solid var(--border); }
+
+.tabs a:hover,
+.tabs a:focus-visible { color: var(--pink); background: var(--tab); }
+
+.tabs a:focus-visible { outline-offset: -2px; }
+
+/* The active-tab border, as in the theme: one marker that slides between tabs. */
+.marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 2px;
+  background: var(--pink);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.26s var(--ease), width 0.26s var(--ease), opacity 0.2s ease;
+}
+
+/* ---- sections ---- */
+main { padding-bottom: 24px; }
+
+section h2 {
+  color: var(--pink);
+  font-family: var(--mono);
+  font-size: 1rem;
+  font-weight: 500;
+  margin: 56px 0 14px;
+}
+
+section h2 .accent { color: var(--pink-dim); }
+
+/* ---- project rows: the whole row is the link ---- */
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: 6px 36px;
+  margin: 0 -20px;
+  padding: 24px 20px;
+  border-top: 1px solid var(--border);
+  transition: background-color 0.2s ease;
+}
+
+.card:last-child { border-bottom: 1px solid var(--border); }
+
+.card-head { grid-column: 1; grid-row: 1 / span 3; }
+.card > :not(.card-head) { grid-column: 2; }
+
+/* The gutter mark: grows from the row's middle on hover or keyboard focus. */
+.card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  background: var(--pink);
+  transform: scaleY(0);
+  transition: transform 0.24s var(--ease);
+}
+
+.card:hover,
+.card:has(.more:focus-visible),
+.card:has(.toggle:focus-visible) { background: var(--line); }
+
+.card:hover::before,
+.card:has(.more:focus-visible)::before,
+.card:has(.toggle:focus-visible)::before { transform: scaleY(1); }
+
+.card h3 {
+  color: var(--support);
+  font-size: 1.04rem;
+  font-weight: 500;
+  line-height: 1.4;
+  margin-bottom: 8px;
+  transition: color 0.2s ease;
+}
+
+.card:hover h3,
+.card:has(.more:focus-visible) h3,
+.card:has(.toggle:focus-visible) h3 { color: var(--pink); }
+
+/* Tags. The separators are punctuation, muted as in the theme. */
+.tags {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* Tag colors: every tag has its own, and keeps it on every row it appears on, the way the
+   FinanceTracker keeps a category's color. Six are palette.js's or the dashboard's; the rest are
+   tints made to match their softness. No yellow or orange, and sky is the only blue. With 17
+   tags some are cousins (sage and mint), so the colors were assigned to keep each row's three
+   tags far apart (at least 8.8 OKLab ΔE). Every color is 5.6:1 or better on #17171a. */
+.tags .t-python              { color: var(--sky); }
+.tags .t-javascript          { color: var(--lavender); }
+.tags .t-vs-code             { color: var(--pink); }
+.tags .t-or-tools            { color: var(--pink-dim); }
+.tags .t-streamlit           { color: var(--sage); }
+.tags .t-cloudflare-workers  { color: var(--mint); }
+.tags .t-node-js             { color: #89bb7e; }  /* leaf green */
+.tags .t-claude-api          { color: #cc8272; }  /* clay */
+.tags .t-sqlite              { color: #bf8cc7; }  /* plum */
+.tags .t-sql                 { color: #a093d8; }  /* violet */
+.tags .t-postgres            { color: #ebb6e9; }  /* orchid */
+.tags .t-dbt                 { color: #88c8a3; }  /* seafoam */
+.tags .t-qualtrics           { color: #c3e7bb; }  /* pale green */
+.tags .t-data-analysis       { color: #dc98c5; }  /* magenta pink */
+.tags .t-milp                { color: #5bb7ab; }  /* teal */
+.tags .t-jupyter             { color: #e1cdfb; }  /* lilac */
+.tags .t-predictive-modeling { color: #5a9e6e; }  /* forest */
+
+.card p {
+  color: var(--muted);
+  font-size: 0.94rem;
+  max-width: 62ch;
+}
+
+/* A quoted title reads as a string literal: sage. */
+.card .paper-title {
+  color: var(--sage);
+  font-style: italic;
+  margin-bottom: 8px;
+}
+
+.more {
+  justify-self: start;
+  margin-top: 10px;
+  color: var(--pink);
+  text-decoration: none;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.more:focus-visible { outline: none; }
+
+.more::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.more .arr {
+  display: inline-block;
+  transition: transform 0.24s var(--ease);
+}
+
+.card:hover .more .arr,
+.more:focus-visible .arr { transform: translateX(4px); }
+
+/* ---- course projects: folded rows, like folded code ----
+   A folded row shows its title and tags. Clicking anywhere on the row (the title is the button)
+   opens it: its height eases open, then the description fades in. Opened, the row's link sits
+   above the click area, so "view files" still opens the files. Without JavaScript nothing folds. */
+.fold { row-gap: 0; }
+.fold .card-head { grid-row: 1; }
+
+.toggle {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toggle:focus-visible { outline: none; }
+
+.js .toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+/* The fold chevron hangs in the row's left margin, so the titles still line up. */
+.js .toggle::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 9px 0 -16px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  vertical-align: 0.14em;
+  transform: rotate(-45deg);
+  transition: transform 0.28s var(--ease), border-color 0.2s ease;
+}
+
+.fold.open .toggle::before { transform: rotate(45deg); }
+
+.card:hover .toggle::before,
+.card:has(.toggle:focus-visible) .toggle::before { border-color: var(--pink); }
+
+.fold-body {
+  grid-row: 1;
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.34s var(--ease);
+}
+
+.fold-inner {
+  min-height: 0;
+  overflow: hidden;
+  transition: opacity 0.3s ease 0.1s, visibility 0s linear 0s;
+}
+
+.js .fold:not(.open) .fold-body { grid-template-rows: 0fr; }
+
+.js .fold:not(.open) .fold-inner {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.16s ease, visibility 0s linear 0.34s;
+}
+
+.fold .more {
+  display: inline-block;
+  position: relative;
+  z-index: 1;
+}
+
+.fold .more::after { content: none; }
+
+/* ---- footer: a status bar ---- */
+footer {
+  margin-top: 72px;
+  background: var(--chrome);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+}
+
+footer .wrap { padding-top: 9px; padding-bottom: 9px; }
+
+@media (max-width: 720px) {
+  .top header { padding-top: 56px; padding-bottom: 32px; }
+  .wrap { padding: 0 22px; }
+  .card { grid-template-columns: 1fr; margin: 0 -22px; padding: 22px; }
+  .card-head, .card > :not(.card-head) { grid-column: 1; grid-row: auto; }
+  .card-head { margin-bottom: 6px; }
+  .fold .card-head { margin-bottom: 0; }
+  .fold-inner > :first-child { margin-top: 10px; }
+  /* On a phone the tabs share the full width, so every one stays in view. */
+  nav .wrap { padding: 0; }
+  .tabs a { flex: 1 1 auto; text-align: center; padding: 11px 4px; font-size: 0.8rem; }
+  .tabs a:first-child { border-left: 0; }
+  .tabs a:last-of-type { border-right: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .caret { display: none; }
+}

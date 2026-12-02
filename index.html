@@ -5,23 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hunter Delaney</title>
   <meta name="description" content="Hunter Delaney — projects in experimentation, data, and optimization.">
-  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add('js');</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="home.css">
 </head>
 <body>
 
-  <header>
-    <h1>Hunter <span class="accent">Delaney</span></h1>
-    <p class="tagline">Technology &amp; Information Management @ UC Santa Cruz</p>
-    <nav>
-      <a href="#projects">projects</a>
-      <a href="https://www.linkedin.com/in/hunter-delaney-636558337/">linkedin</a>
-      <a href="https://github.com/Cassie7511">github</a>
-      <a href="mailto:hunterdelaney7511@gmail.com">email</a>
-      <a href="resume.pdf?v=2026-09-16" target="_blank">resume</a>
-    </nav>
-  </header>
+  <div class="top">
+    <header class="wrap">
+      <h1>Hunter <span class="accent">Delaney</span><span class="caret" aria-hidden="true"></span></h1>
+      <p class="tagline">Technology &amp; Information Management @ UC&nbsp;Santa&nbsp;Cruz</p>
+    </header>
+  </div>
 
-  <main>
+  <nav>
+    <div class="wrap">
+      <div class="tabs">
+        <a href="#projects">projects</a>
+        <a href="https://www.linkedin.com/in/hunter-delaney-636558337/">linkedin</a>
+        <a href="https://github.com/Cassie7511">github</a>
+        <a href="mailto:hunterdelaney7511@gmail.com">email</a>
+        <a href="resume.pdf?v=2026-09-16" target="_blank">resume</a>
+        <span class="marker" aria-hidden="true"></span>
+      </div>
+    </div>
+  </nav>
+
+  <main class="wrap">
 
     <section id="projects">
       <h2><span class="accent">#</span> projects</h2>
@@ -29,44 +41,44 @@
       <div class="card">
         <div class="card-head">
           <h3>Night Sakura VS Code Theme</h3>
-          <span class="tags">JavaScript · Node.js · VS&nbsp;Code</span>
+          <span class="tags"><span class="t-javascript">JavaScript</span>&nbsp;· <span class="t-node-js">Node.js</span>&nbsp;· <span class="t-vs-code">VS&nbsp;Code</span></span>
         </div>
         <p>
           My own VS Code theme, near-black and gray, with cherry-blossom pink for highlights.
           It comes in a dark and a light version.
         </p>
-        <a class="more" href="Projects/night-sakura/index.html">view project &rarr;</a>
+        <a class="more" href="Projects/night-sakura/index.html">view project <span class="arr">&rarr;</span></a>
       </div>
 
       <div class="card">
         <div class="card-head">
           <h3>Cassie's FinanceTracker</h3>
-          <span class="tags">Python · Streamlit · SQLite</span>
+          <span class="tags"><span class="t-python">Python</span>&nbsp;· <span class="t-streamlit">Streamlit</span>&nbsp;· <span class="t-sqlite">SQLite</span></span>
         </div>
         <p>
           Private personal-finance dashboard: syncs bank transactions through Plaid, sorts
           every transaction into a category with rules, and tracks net worth and an investment
           portfolio against its deposits. Shown with made-up demo data.
         </p>
-        <a class="more" href="Projects/cassiefinancetracker/index.html">view project &rarr;</a>
+        <a class="more" href="Projects/cassiefinancetracker/index.html">view project <span class="arr">&rarr;</span></a>
       </div>
 
       <div class="card">
         <div class="card-head">
           <h3>Cassie's CalTrackerAI</h3>
-          <span class="tags">JavaScript · Cloudflare&nbsp;Workers · Claude&nbsp;API</span>
+          <span class="tags"><span class="t-javascript">JavaScript</span>&nbsp;· <span class="t-cloudflare-workers">Cloudflare&nbsp;Workers</span>&nbsp;· <span class="t-claude-api">Claude&nbsp;API</span></span>
         </div>
         <p>
           AI calorie and macro tracker built as an installable web app, using the Claude
           API, a Cloudflare Worker proxy, and on-device IndexedDB storage.
         </p>
-        <a class="more" href="Projects/cassieaitracker/index.html">view project &rarr;</a>
+        <a class="more" href="Projects/cassieaitracker/index.html">view project <span class="arr">&rarr;</span></a>
       </div>
 
       <div class="card">
         <div class="card-head">
           <h3>Better Behavior Foundation Academic Paper</h3>
-          <span class="tags">Python · Qualtrics · Data&nbsp;Analysis</span>
+          <span class="tags"><span class="t-python">Python</span>&nbsp;· <span class="t-qualtrics">Qualtrics</span>&nbsp;· <span class="t-data-analysis">Data&nbsp;Analysis</span></span>
         </div>
         <p class="paper-title">
           &ldquo;Redesigning Airline Checkout Donations: Increasing Real-Money Giving in
@@ -77,58 +89,115 @@
           changes real giving. Built realistic airline booking flows in Qualtrics with custom
           HTML/JavaScript and ran randomized experiments with 1,444 participants.
         </p>
-        <a class="more" href="Projects/bbf-paper/Redesigning_Airline_Checkout_Donations.pdf" target="_blank">read paper &rarr;</a>
+        <a class="more" href="Projects/bbf-paper/Redesigning_Airline_Checkout_Donations.pdf" target="_blank">read paper <span class="arr">&rarr;</span></a>
       </div>
     </section>
 
     <section id="course-projects">
       <h2><span class="accent">#</span> course projects</h2>
 
-      <div class="card">
+      <div class="card fold">
         <div class="card-head">
-          <h3>Dimensional Data Warehouse</h3>
-          <span class="tags">dbt · Postgres · SQL</span>
+          <h3><button class="toggle" type="button" aria-expanded="false" aria-controls="fold-warehouse">Dimensional Data Warehouse</button></h3>
+          <span class="tags"><span class="t-dbt">dbt</span>&nbsp;· <span class="t-postgres">Postgres</span>&nbsp;· <span class="t-sql">SQL</span></span>
         </div>
-        <p>
-          End-to-end dimensional warehouse for a feature-flagging platform: grain
-          selection, semi-additive MRR modeling, conformed dimensions, and tested dbt
-          models feeding executive metrics.
-        </p>
-        <a class="more" href="Projects/warehouse/index.html">view files &rarr;</a>
+        <div class="fold-body" id="fold-warehouse">
+          <div class="fold-inner">
+            <p>
+              End-to-end dimensional warehouse for a feature-flagging platform: grain
+              selection, semi-additive MRR modeling, conformed dimensions, and tested dbt
+              models feeding executive metrics.
+            </p>
+            <a class="more" href="Projects/warehouse/index.html">view files <span class="arr">&rarr;</span></a>
+          </div>
+        </div>
       </div>
 
-      <div class="card">
+      <div class="card fold">
         <div class="card-head">
-          <h3>AdStream — Ad Allocation Engine</h3>
-          <span class="tags">Python · OR-Tools · MILP</span>
+          <h3><button class="toggle" type="button" aria-expanded="false" aria-controls="fold-adstream">AdStream — Ad Allocation Engine</button></h3>
+          <span class="tags"><span class="t-python">Python</span>&nbsp;· <span class="t-or-tools">OR-Tools</span>&nbsp;· <span class="t-milp">MILP</span></span>
         </div>
-        <p>
-          Two-stage mixed-integer program + local search that allocates ad impressions
-          and sequences advertisers under capacity, topic, and spacing constraints,
-          using 100% of inventory and lifting net revenue ~14.6%. Done by Optimus
-          Prime Consulting.
-        </p>
-        <a class="more" href="Projects/adstream/index.html">view files &rarr;</a>
+        <div class="fold-body" id="fold-adstream">
+          <div class="fold-inner">
+            <p>
+              Two-stage mixed-integer program + local search that allocates ad impressions
+              and sequences advertisers under capacity, topic, and spacing constraints,
+              using 100% of inventory and lifting net revenue ~14.6%. Done by Optimus
+              Prime Consulting.
+            </p>
+            <a class="more" href="Projects/adstream/index.html">view files <span class="arr">&rarr;</span></a>
+          </div>
+        </div>
       </div>
 
-      <div class="card">
+      <div class="card fold">
         <div class="card-head">
-          <h3>Client Health Analytics</h3>
-          <span class="tags">Python · Jupyter · Predictive&nbsp;Modeling</span>
+          <h3><button class="toggle" type="button" aria-expanded="false" aria-controls="fold-client-analytics">Client Health Analytics</button></h3>
+          <span class="tags"><span class="t-python">Python</span>&nbsp;· <span class="t-jupyter">Jupyter</span>&nbsp;· <span class="t-predictive-modeling">Predictive&nbsp;Modeling</span></span>
         </div>
-        <p>
-          Churn-risk and lifetime-value modeling for an ERP services firm: predictive
-          models, client segmentation via clustering, and an executive report with
-          retention recommendations.
-        </p>
-        <a class="more" href="Projects/client-analytics/index.html">view files &rarr;</a>
+        <div class="fold-body" id="fold-client-analytics">
+          <div class="fold-inner">
+            <p>
+              Churn-risk and lifetime-value modeling for an ERP services firm: predictive
+              models, client segmentation via clustering, and an executive report with
+              retention recommendations.
+            </p>
+            <a class="more" href="Projects/client-analytics/index.html">view files <span class="arr">&rarr;</span></a>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
   <footer>
-    <p>© 2026 Hunter Delaney</p>
+    <div class="wrap">
+      <p>© 2026 Hunter Delaney</p>
+    </div>
   </footer>
+
+  <script>
+    // The tab bar's marker: appears on the first tab you point at, slides between tabs, and fades
+    // when the pointer (or keyboard focus) leaves the bar.
+    (function () {
+      const tabs = document.querySelector('.tabs');
+      const marker = tabs.querySelector('.marker');
+      let shown = false;
+
+      function moveTo(tab) {
+        const place = () => {
+          marker.style.width = tab.offsetWidth + 'px';
+          marker.style.transform = `translateX(${tab.offsetLeft}px)`;
+        };
+        if (!shown) {
+          marker.style.transition = 'none';
+          place();
+          void marker.offsetWidth;
+          marker.style.transition = '';
+        }
+        place();
+        marker.style.opacity = 1;
+        shown = true;
+      }
+
+      function hide() { marker.style.opacity = 0; shown = false; }
+
+      tabs.querySelectorAll('a').forEach(tab => {
+        tab.addEventListener('mouseenter', () => moveTo(tab));
+        tab.addEventListener('focus', () => moveTo(tab));
+      });
+      tabs.addEventListener('mouseleave', () => { if (!tabs.querySelector(':focus-visible')) hide(); });
+      tabs.addEventListener('focusout', e => { if (!tabs.contains(e.relatedTarget)) hide(); });
+    })();
+
+    // Course projects: each folded row opens and closes from its title button.
+    document.querySelectorAll('.fold').forEach(row => {
+      const button = row.querySelector('.toggle');
+      button.addEventListener('click', () => {
+        button.setAttribute('aria-expanded', row.classList.toggle('open'));
+      });
+    });
+  </script>
 
 </body>
 </html>
