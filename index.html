@@ -15,7 +15,7 @@
 
   <div class="top">
     <header class="wrap">
-      <h1>Hunter <span class="accent">Delaney</span><span class="caret" aria-hidden="true"></span></h1>
+      <h1>Hunter <span class="accent">Delaney</span></h1>
       <p class="tagline role">Analyst @ SPMB</p>
       <p class="tagline">Technology &amp; Information Management @ UC&nbsp;Santa&nbsp;Cruz</p>
     </header>
@@ -94,16 +94,16 @@
       </div>
     </section>
 
-    <section id="course-projects">
-      <h2><span class="accent">#</span> course projects</h2>
+    <section id="course-projects" class="section-fold">
+      <h2><button class="section-toggle" type="button" aria-expanded="false" aria-controls="course-list"><span class="accent">#</span> course projects</button></h2>
 
-      <div class="card fold">
-        <div class="card-head">
-          <h3><button class="toggle" type="button" aria-expanded="false" aria-controls="fold-warehouse">Dimensional Data Warehouse</button></h3>
-          <span class="tags"><span class="t-dbt">dbt</span>&nbsp;· <span class="t-postgres">Postgres</span>&nbsp;· <span class="t-sql">SQL</span></span>
-        </div>
-        <div class="fold-body" id="fold-warehouse">
-          <div class="fold-inner">
+      <div class="section-body" id="course-list">
+        <div class="section-inner">
+          <div class="card">
+            <div class="card-head">
+              <h3>Dimensional Data Warehouse</h3>
+              <span class="tags"><span class="t-dbt">dbt</span>&nbsp;· <span class="t-postgres">Postgres</span>&nbsp;· <span class="t-sql">SQL</span></span>
+            </div>
             <p>
               End-to-end dimensional warehouse for a feature-flagging platform: grain
               selection, semi-additive MRR modeling, conformed dimensions, and tested dbt
@@ -111,16 +111,12 @@
             </p>
             <a class="more" href="Projects/warehouse/index.html">view files <span class="arr">&rarr;</span></a>
           </div>
-        </div>
-      </div>
 
-      <div class="card fold">
-        <div class="card-head">
-          <h3><button class="toggle" type="button" aria-expanded="false" aria-controls="fold-adstream">AdStream — Ad Allocation Engine</button></h3>
-          <span class="tags"><span class="t-python">Python</span>&nbsp;· <span class="t-or-tools">OR-Tools</span>&nbsp;· <span class="t-milp">MILP</span></span>
-        </div>
-        <div class="fold-body" id="fold-adstream">
-          <div class="fold-inner">
+          <div class="card">
+            <div class="card-head">
+              <h3>AdStream — Ad Allocation Engine</h3>
+              <span class="tags"><span class="t-python">Python</span>&nbsp;· <span class="t-or-tools">OR-Tools</span>&nbsp;· <span class="t-milp">MILP</span></span>
+            </div>
             <p>
               Two-stage mixed-integer program + local search that allocates ad impressions
               and sequences advertisers under capacity, topic, and spacing constraints,
@@ -129,16 +125,12 @@
             </p>
             <a class="more" href="Projects/adstream/index.html">view files <span class="arr">&rarr;</span></a>
           </div>
-        </div>
-      </div>
 
-      <div class="card fold">
-        <div class="card-head">
-          <h3><button class="toggle" type="button" aria-expanded="false" aria-controls="fold-client-analytics">Client Health Analytics</button></h3>
-          <span class="tags"><span class="t-python">Python</span>&nbsp;· <span class="t-jupyter">Jupyter</span>&nbsp;· <span class="t-predictive-modeling">Predictive&nbsp;Modeling</span></span>
-        </div>
-        <div class="fold-body" id="fold-client-analytics">
-          <div class="fold-inner">
+          <div class="card">
+            <div class="card-head">
+              <h3>Client Health Analytics</h3>
+              <span class="tags"><span class="t-python">Python</span>&nbsp;· <span class="t-jupyter">Jupyter</span>&nbsp;· <span class="t-predictive-modeling">Predictive&nbsp;Modeling</span></span>
+            </div>
             <p>
               Churn-risk and lifetime-value modeling for an ERP services firm: predictive
               models, client segmentation via clustering, and an executive report with
@@ -191,11 +183,11 @@
       tabs.addEventListener('focusout', e => { if (!tabs.contains(e.relatedTarget)) hide(); });
     })();
 
-    // Course projects: each folded row opens and closes from its title button.
-    document.querySelectorAll('.fold').forEach(row => {
-      const button = row.querySelector('.toggle');
+    // Course projects: the section opens and closes from its heading, and starts closed.
+    document.querySelectorAll('.section-fold').forEach(section => {
+      const button = section.querySelector('.section-toggle');
       button.addEventListener('click', () => {
-        button.setAttribute('aria-expanded', row.classList.toggle('open'));
+        button.setAttribute('aria-expanded', section.classList.toggle('open'));
       });
     });
   </script>

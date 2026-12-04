@@ -13,7 +13,7 @@
   --muted:    #8a8a92;
   --support:  #ececf0;   /* the theme's near-white for classes and built-ins */
   --white:    #ffffff;
-  --pink:     #f6b3c5;   /* function names, cursor, markdown headings */
+  --pink:     #f6b3c5;   /* function names, markdown headings */
   --pink-dim: #d98ba1;
   --lavender: #c3a9ec;
   --sage:     #b6cfa6;   /* strings */
@@ -54,19 +54,6 @@ header h1 {
 }
 
 .accent { color: var(--pink); }
-
-/* The theme's pink cursor: blinks a few times after the name loads, then goes. */
-.caret {
-  display: inline-block;
-  width: 3px;
-  height: 0.82em;
-  margin-left: 8px;
-  background: var(--pink);
-  vertical-align: -0.04em;
-  animation: blink 1.05s steps(1) 0.3s 4, caret-out 0.5s ease 4.6s forwards;
-}
-@keyframes blink     { 50% { opacity: 0; } }
-@keyframes caret-out { to { opacity: 0; } }
 
 .tagline {
   color: var(--muted);
@@ -167,12 +154,10 @@ section h2 .accent { color: var(--pink-dim); }
 }
 
 .card:hover,
-.card:has(.more:focus-visible),
-.card:has(.toggle:focus-visible) { background: var(--line); }
+.card:has(.more:focus-visible) { background: var(--line); }
 
 .card:hover::before,
-.card:has(.more:focus-visible)::before,
-.card:has(.toggle:focus-visible)::before { transform: scaleY(1); }
+.card:has(.more:focus-visible)::before { transform: scaleY(1); }
 
 .card h3 {
   color: var(--support);
@@ -184,8 +169,7 @@ section h2 .accent { color: var(--pink-dim); }
 }
 
 .card:hover h3,
-.card:has(.more:focus-visible) h3,
-.card:has(.toggle:focus-visible) h3 { color: var(--pink); }
+.card:has(.more:focus-visible) h3 { color: var(--pink); }
 
 /* Tags. The separators are punctuation, muted as in the theme. */
 .tags {
@@ -256,14 +240,12 @@ section h2 .accent { color: var(--pink-dim); }
 .card:hover .more .arr,
 .more:focus-visible .arr { transform: translateX(4px); }
 
-/* ---- course projects: folded rows, like folded code ----
-   A folded row shows its title and tags. Clicking anywhere on the row (the title is the button)
-   opens it: its height eases open, then the description fades in. Opened, the row's link sits
-   above the click area, so "view files" still opens the files. Without JavaScript nothing folds. */
-.fold { row-gap: 0; }
-.fold .card-head { grid-row: 1; }
-
-.toggle {
+/* ---- course projects: a folded section, like folded code ----
+   The heading is the button, and the section starts folded. Its chevron hangs in the left margin,
+   so the heading still lines up. Its height eases open, then the rows fade in; the inner box bleeds
+   out as far as the rows do, so their hover highlight is not clipped. Without JavaScript nothing
+   folds. */
+.section-toggle {
   font: inherit;
   color: inherit;
   background: none;
@@ -273,16 +255,12 @@ section h2 .accent { color: var(--pink-dim); }
   cursor: pointer;
 }
 
-.toggle:focus-visible { outline: none; }
+.section-toggle:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; border-radius: 3px; }
 
-.js .toggle::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
+.section-toggle .accent { transition: color 0.2s ease; }
+.section-toggle:hover .accent { color: var(--pink); }
 
-/* The fold chevron hangs in the row's left margin, so the titles still line up. */
-.js .toggle::before {
+.js .section-toggle::before {
   content: "";
   display: inline-block;
   width: 7px;
@@ -295,39 +273,31 @@ section h2 .accent { color: var(--pink-dim); }
   transition: transform 0.28s var(--ease), border-color 0.2s ease;
 }
 
-.fold.open .toggle::before { transform: rotate(45deg); }
+.section-fold.open .section-toggle::before { transform: rotate(45deg); }
+.section-toggle:hover::before,
+.section-toggle:focus-visible::before { border-color: var(--pink); }
 
-.card:hover .toggle::before,
-.card:has(.toggle:focus-visible) .toggle::before { border-color: var(--pink); }
-
-.fold-body {
-  grid-row: 1;
+.section-body {
   display: grid;
   grid-template-rows: 1fr;
   transition: grid-template-rows 0.34s var(--ease);
 }
 
-.fold-inner {
+.section-inner {
   min-height: 0;
   overflow: hidden;
+  margin: 0 -20px;
+  padding: 0 20px;
   transition: opacity 0.3s ease 0.1s, visibility 0s linear 0s;
 }
 
-.js .fold:not(.open) .fold-body { grid-template-rows: 0fr; }
+.js .section-fold:not(.open) .section-body { grid-template-rows: 0fr; }
 
-.js .fold:not(.open) .fold-inner {
+.js .section-fold:not(.open) .section-inner {
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.16s ease, visibility 0s linear 0.34s;
 }
-
-.fold .more {
-  display: inline-block;
-  position: relative;
-  z-index: 1;
-}
-
-.fold .more::after { content: none; }
 
 /* ---- footer: a status bar ---- */
 footer {
@@ -347,8 +317,7 @@ footer .wrap { padding-top: 9px; padding-bottom: 9px; }
   .card { grid-template-columns: 1fr; margin: 0 -22px; padding: 22px; }
   .card-head, .card > :not(.card-head) { grid-column: 1; grid-row: auto; }
   .card-head { margin-bottom: 6px; }
-  .fold .card-head { margin-bottom: 0; }
-  .fold-inner > :first-child { margin-top: 10px; }
+  .section-inner { margin: 0 -22px; padding: 0 22px; }
   /* On a phone the tabs share the full width, so every one stays in view. */
   nav .wrap { padding: 0; }
   .tabs a { flex: 1 1 auto; text-align: center; padding: 11px 4px; font-size: 0.8rem; }
@@ -358,5 +327,4 @@ footer .wrap { padding-top: 9px; padding-bottom: 9px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .caret { display: none; }
 }
