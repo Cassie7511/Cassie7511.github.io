@@ -71,5 +71,24 @@
     <p>&copy; 2026 Hunter Delaney</p>
   </footer>
 
+  <script>
+    // A mouse wheel over the gallery moves it one screenshot per notch; at either end, the page scrolls on.
+    document.querySelectorAll('.showcase').forEach(function (strip) {
+      var busyUntil = 0;
+      strip.addEventListener('wheel', function (e) {
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.deltaY === 0) return;  // a sideways swipe already works
+        var dir = e.deltaY > 0 ? 1 : -1;
+        var max = strip.scrollWidth - strip.clientWidth;
+        if ((dir < 0 && strip.scrollLeft <= 2) || (dir > 0 && strip.scrollLeft >= max - 2)) return;
+        e.preventDefault();
+        var now = Date.now();
+        if (now < busyUntil) return;  // one step per notch, not one per trackpad tick
+        busyUntil = now + 400;
+        var step = strip.querySelector('figure').getBoundingClientRect().width
+          + parseFloat(getComputedStyle(strip).columnGap || 0);
+        strip.scrollBy({ left: dir * step, behavior: 'smooth' });
+      }, { passive: false });
+    });
+  </script>
 </body>
 </html>
