@@ -6,21 +6,27 @@
   <title>Cassie's FinanceTracker — Hunter Delaney</title>
   <link rel="stylesheet" href="../../style.css">
   <style>
-    /* Scoped to this page: wide desktop screenshots, one per row. */
-    .shot { margin: 28px 0; }
-    .shot img {
+    /* Scoped to this page: app-store-style panels in a row that scrolls sideways and snaps to each. */
+    .showcase {
+      display: flex;
+      gap: 16px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      margin: 28px 0 8px;
+      padding-bottom: 14px;
+      scrollbar-color: var(--pink-dim) var(--surface);
+    }
+    .showcase:focus-visible { outline: 1px solid var(--pink-dim); outline-offset: 4px; border-radius: 14px; }
+    .showcase figure { flex: 0 0 84%; scroll-snap-align: start; }
+    .showcase img {
       display: block;
       width: 100%;
       height: auto;
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 14px;
     }
-    .shot figcaption {
-      color: var(--muted);
-      font-size: 0.8rem;
-      text-align: center;
-      margin-top: 10px;
-    }
+    .showcase-hint { color: var(--muted); font-size: 0.8rem; text-align: right; }
+    @media (max-width: 700px) { .showcase figure { flex-basis: 92%; } }
   </style>
 </head>
 <body class="wide">
@@ -41,25 +47,27 @@
       </p>
     </section>
 
-    <figure class="shot">
-      <img src="screens/overview.webp" alt="The Overview page as it opens, with the sidebar resting as a rail of page icons: a note saying Up to date with Plaid, then a pink net worth figure of $41,175.34 as of Nov 30, 2026 with each account's value listed under it, each name in that account's color (Everyday Checking ending 2222 in lavender, $21,660.00; Way2Save Savings ending 1111 in sky blue, $7,725.77; Active Cash Visa ending 1234 in sage, -$977.56; Edward Jones ending 4410 in violet, $12,767.13), a period picker set to November 2026, six totals (income, rent and utilities, spending, invested, investment value and net) and four smaller stats, then the Portfolio section: a boxed $12,767.13 value, up $4,267.13 (50.2%) over the year, split into $3,000 of deposits and $1,267.13 from the market, range buttons from 1M to All, and a stock-style line chart of the daily value against a dashed deposits line." width="1080" height="1748">
-      <figcaption>The Overview as it opens: net worth account by account, the month's totals, and the portfolio's value against what was deposited</figcaption>
-    </figure>
-
-    <figure class="shot">
-      <img src="screens/overview-more.webp" alt="The rest of the Overview page: two donut charts of November's $1,017.56 of spending, by category and by merchant, with legends, a stacked bar chart of monthly spending by category from December 2025 to November 2026, a table of top merchants, and a table of recurring charges with how often each comes and its yearly cost." width="1080" height="1706" loading="lazy">
-      <figcaption>Further down: spending breakdowns, each category over time, top merchants and recurring charges</figcaption>
-    </figure>
-
-    <figure class="shot">
-      <img src="screens/transactions.webp" alt="The Transactions page: filters for month, accounts, categories and search and a Show transfers switch above an editable table of November's 47 transactions from the synced accounts, with date, account, merchant, description, amount and category, a Save changes button, and a Category rules section." width="1080" height="865" loading="lazy">
-      <figcaption>Every transaction, filterable; fix a category once and it can be remembered as a rule</figcaption>
-    </figure>
-
-    <figure class="shot">
-      <img src="screens/accounts.webp" alt="The Accounts page: a Sync now button and a Connect with Plaid section, then one card per account, each with a small box in the account's color at the right of its name and marked Synced from Plaid with when it last synced: Everyday Checking ending 2222 (lavender) with a $21,660.00 balance, Way2Save Savings ending 1111 (sky blue) with $7,725.77, Active Cash Visa ending 1234 (sage) with $977.56 owed, each also with a CSV upload box and a Set balance section, and Edward Jones ending 4410 (violet) valued at $12,767.13, with Update value and Past values sections." width="1080" height="2110" loading="lazy">
-      <figcaption>One card per account, each synced through Plaid: balance, last sync and history</figcaption>
-    </figure>
+    <div class="showcase" tabindex="0" role="region" aria-label="Screenshots: scroll sideways for more">
+      <figure>
+        <img src="screens/showcase-1-net-worth.webp" alt="Net worth: Everything you own, in one number. Every account synced through Plaid and added up for you. The Overview page in the dark theme: a pink net worth of $41,175.34 as of Nov 30, 2026, with each account's value under it in its own color (Everyday Checking $21,660.00, Way2Save Savings $7,725.77, Active Cash Visa -$977.56, Edward Jones $12,767.13), a period picker set to November 2026, and the month's totals: income, rent and utilities, spending, invested, investment value and net." width="2560" height="1600">
+      </figure>
+      <figure>
+        <img src="screens/showcase-2-spending.webp" alt="Spending: See where every dollar goes. By category, by merchant, month after month. Two donut charts of November's $1,017.56 of spending, by category and by merchant, with legends, above a stacked bar chart of monthly spending by category from December 2025 to November 2026." width="2560" height="1600" loading="lazy">
+      </figure>
+      <figure>
+        <img src="screens/showcase-3-portfolio.webp" alt="Portfolio: Watch your investments grow. Value against what you put in, the way a trading app shows it. Edward Jones at $12,767.13, up $4,267.13 (50.2%) over the year, of which $3,000 was deposits, with range buttons from 1M to All and a line chart of the daily value above a dashed deposits line." width="2560" height="1600" loading="lazy">
+      </figure>
+      <figure>
+        <img src="screens/showcase-4-light.webp" alt="Light and dark: Easy on the eyes, day or night. Switch between Night Sakura dark and light in one click. The same Overview in the light theme: warm off-white paper, cards a shade darker, and deeper versions of the pinks, violets, greens and sky blue." width="2560" height="1600" loading="lazy">
+      </figure>
+      <figure>
+        <img src="screens/showcase-5-transactions.webp" alt="Transactions: Fix a category once. It's remembered. Rules sort every new transaction for you. The Transactions page with filters for month, accounts, categories and search and a Show transfers switch above an editable table of November's 47 transactions, each with date, account, merchant, description, amount, category and a transfer checkbox." width="2560" height="1600" loading="lazy">
+      </figure>
+      <figure>
+        <img src="screens/showcase-6-accounts.webp" alt="Accounts: Every account, in its own color. Checking, savings, credit and investments, side by side. The Accounts page with a Sync now button, Connect with Plaid, and a card per account synced from Plaid, with its balance; the savings account's color box is open, showing a row of color swatches with sky blue checked." width="2560" height="1600" loading="lazy">
+      </figure>
+    </div>
+    <p class="showcase-hint" aria-hidden="true">scroll for more &rarr;</p>
   </main>
 
   <footer>
