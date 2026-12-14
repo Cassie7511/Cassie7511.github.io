@@ -219,7 +219,7 @@ def boxes_html(p: pd.DataFrame, s: Summary, not_itemized: int | None = None) -> 
         tiles.append(theme.holding_tile_html(
             NOT_ITEMIZED, "The value Plaid doesn't list by holding", fmt_money(not_itemized), f"{share:.1%}",
             muted=True))
-    return theme.holdings_summary_html(rows) + theme.holding_grid_html(tiles)
+    return theme.holdings_html(theme.holdings_summary_html(rows), theme.holding_grid_html(tiles))
 
 
 def _named(symbol) -> bool:

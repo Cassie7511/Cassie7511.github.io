@@ -362,23 +362,27 @@ _CSS = Template(
 @container (max-width: 26rem) {
   .stApp .ns-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* Holdings: a summary box (label left, amount right, one row each) and a grid of small tiles, one per
-   position, its left edge sage or red by the day's change (the ▲/▼ and the sign say it too). */
-.stApp .ns-holdings-summary {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 2rem; row-gap: 0.2rem;
-  background: $surface; border: 1px solid $border; border-radius: 8px; padding: 12px 16px;
-  margin: 0.25rem 0 0.75rem; max-width: 26rem; font-variant-numeric: tabular-nums;
+/* Holdings: a summary box (label left, amount right, one row each) with a grid of small tiles to its
+   right, one per position, each tile's left edge sage or red by the day's change (the ▲/▼ and the
+   sign say it too). On a narrow page the tiles drop below the box. */
+.stApp .ns-holdings {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem; margin: 0.25rem 0 0.75rem;
 }
-.stApp .ns-hs-label { color: $muted; font-size: 0.9rem; }
+.stApp .ns-holdings-summary {
+  display: grid; grid-template-columns: auto auto; column-gap: 1.25rem; row-gap: 0.15rem;
+  background: $surface; border: 1px solid $border; border-radius: 8px; padding: 10px 14px;
+  flex: 0 0 auto; font-variant-numeric: tabular-nums;
+}
+.stApp .ns-hs-label { color: $muted; font-size: 0.85rem; white-space: nowrap; }
 .stApp .ns-hs-value { color: $text; font-size: 0.95rem; text-align: right; white-space: nowrap; }
 .stApp .ns-hs-value.ns-hs-big { font-size: 1.15rem; }
 .stApp .ns-holding-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 0.6rem;
-  margin-bottom: 0.75rem;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 0.5rem;
+  flex: 1 1 20rem; min-width: 0;
 }
 .stApp .ns-holding {
   background: $surface; border: 1px solid $border; border-left: 3px solid var(--ns-edge, $border);
-  border-radius: 8px; padding: 10px 12px; min-width: 0; transition: border-color 0.15s ease;
+  border-radius: 8px; padding: 8px 10px; min-width: 0; transition: border-color 0.15s ease;
   font-variant-numeric: tabular-nums;
 }
 .stApp .ns-holding:hover { border-top-color: $pinkDim; border-right-color: $pinkDim; border-bottom-color: $pinkDim; }
@@ -388,8 +392,8 @@ _CSS = Template(
 .stApp .ns-holding-name {
   color: $muted; font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.stApp .ns-holding-value { color: $text; font-size: 1.15rem; font-weight: 400; margin-top: 2px; }
-.stApp .ns-holding-line { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stApp .ns-holding-value { color: $text; font-size: 1.05rem; font-weight: 400; margin-top: 1px; }
+.stApp .ns-holding-line { font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stApp .ns-holding-qty { color: $muted; font-size: 0.75rem; margin-top: 2px; }
 .stApp .ns-holding-muted .ns-holding-symbol { color: $muted; font-weight: 400; }
 .stApp .ns-callout {
@@ -696,6 +700,11 @@ def holding_tile_html(symbol: str, name: str, value: str, share: str,
 
 def holding_grid_html(tiles: Sequence[str]) -> str:
     return f'<div class="ns-holding-grid">{"".join(tiles)}</div>'
+
+
+def holdings_html(summary_html: str, grid_html: str) -> str:
+    """The summary box with the tiles to its right (below it on a narrow page)."""
+    return f'<div class="ns-holdings">{summary_html}{grid_html}</div>'
 
 
 HeroRow = tuple[str, str] | tuple[str, str, str | None]
