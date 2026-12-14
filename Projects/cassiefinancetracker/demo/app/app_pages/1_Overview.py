@@ -289,17 +289,14 @@ def transactions_count(items: pd.DataFrame) -> str:
     return f"{len(items)} transaction{'s' if len(items) != 1 else ''}"
 
 
-def items_dataframe(items: pd.DataFrame, key: str, height: int | str = "auto", kind: bool = False) -> None:
-    """breakdown_items' rows as a table: real dates and numbers, so a header click sorts them right.
-    `kind` adds a Type column (Income, Spending...), for Net's popup."""
+def items_dataframe(items: pd.DataFrame, key: str, height: int | str = "auto") -> None:
+    """breakdown_items' rows as a table: real dates and numbers, so a header click sorts them right."""
     frame = pd.DataFrame({
         "Date": items["date"].dt.date,
         "Merchant": items["merchant"],
         "Amount": items["amount_cents"] / 100,  # before Category: it's the one to keep in sight when narrow
         "Category": items["category"],
     })
-    if kind:
-        frame.insert(3, "Type", [KIND_NAMES.get(k, k) for k in items["kind"]])
     st.dataframe(
         frame,
         hide_index=True,
@@ -333,12 +330,11 @@ def show_part(b: analytics.Breakdown, label: str, tx: pd.DataFrame, cats, months
     st.dialog(b.name, width="large")(body)()
 
 
-def popup_table(items: pd.DataFrame, when: str, kind: bool = False) -> None:
+def popup_table(items: pd.DataFrame, when: str) -> None:
     """A popup's caption (the period, the count, the total) and its table."""
     total = int(items["amount_cents"].sum())
     st.caption(f"{when} · {transactions_count(items)} · {fmt_money(total)}")
-    items_dataframe(items, key=f"{BREAKDOWN_KEY}_part_items", height=min(PART_HEIGHT, 38 + 35 * max(len(items), 1)),
-                    kind=kind)
+    items_dataframe(items, key=f"{BREAKDOWN_KEY}_part_items", height=min(PART_HEIGHT, 38 + 35 * max(len(items), 1)))
 
 
 TILE_BREAKDOWN = {"income": "Income by source", "housing": "Rent & utilities", "spending": "Spending by category"}
@@ -348,12 +344,39 @@ KIND_NAMES = {"income": "Income", "housing": "Rent & utilities", "spending": "Sp
 def show_tile(key: str, label: str, tx: pd.DataFrame, cats, months: list[str], when: str) -> None:
     """A click on an Overview tile's number (the user's call 2026-12-14): a popup of where it comes
     from. Income, Rent & utilities and Spending open their breakdown's popup on All; Invested and Net
-    list their transactions (Net's with a Type column, money in positive and out negative)."""
+    list their transactions; Net's in two tables, money in on the left and money out on the right."""
     if key in TILE_BREAKDOWN:
         show_part(analytics.breakdown(TILE_BREAKDOWN[key], tx, cats, months), ALL_PARTS, tx, cats, months, when)
         return
     items = analytics.tile_items(key, tx, months)
-    st.dialog(label, width="large")(lambda: popup_table(items, when, kind=key == "net"))()
+    body = (lambda: net_tables(items, when)) if key == "net" else (lambda: popup_table(items, when))
+    st.dialog(label, width="large")(body)()
+
+
+def net_tables(items: pd.DataFrame, when: str) -> None:
+    """Net's popup (the user's call 2026-12-14): money in on the left, money out on the right, each
+    with its count and total, biggest first; the two totals add up to Net."""
+    st.caption(f"{when} · Net {fmt_money(int(items['amount_cents'].sum()))}")
+    sides = (("Money in", items[items["amount_cents"] > 0], "net_in"),
+             ("Money out", items[items["amount_cents"] < 0], "net_out"))
+    for col, (title, rows, key) in zip(st.columns(2, gap="medium"), sides):
+        with col:
+            st.subheader(title, anchor=False)
+            st.caption(f"{transactions_count(rows)} · {fmt_money(int(rows['amount_cents'].sum()))}")
+            st.dataframe(
+                pd.DataFrame({
+                    "Date": rows["date"].dt.date,
+                    "Merchant": rows["merchant"],
+                    "Amount": rows["amount_cents"] / 100,
+                    "Type": [KIND_NAMES.get(k, k) for k in rows["kind"]],
+                }),
+                hide_index=True, width="stretch", key=f"{BREAKDOWN_KEY}_{key}",
+                height=min(PART_HEIGHT, 38 + 35 * max(len(rows), 1)),
+                column_config={
+                    "Date": st.column_config.DateColumn("Date", format="MMM D"),
+                    "Amount": st.column_config.NumberColumn("Amount", format="dollar"),
+                },
+            )
 
 
 def show_gains(label: str, accounts, snapshots, flows: pd.DataFrame, start: date, end: date, when: str) -> None:
