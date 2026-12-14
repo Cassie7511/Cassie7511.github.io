@@ -28,29 +28,18 @@
     .showcase-hint { color: var(--muted); font-size: 0.8rem; text-align: right; }
     @media (max-width: 700px) { .showcase figure { flex-basis: 92%; } }
 
-    /* The live-demo call to action: a whole-box link under the description. */
-    .demo-box {
+    /* The live-demo button, with a small note beside it. */
+    .demo-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
       flex-wrap: wrap;
-      gap: 14px 24px;
-      margin-top: 22px;
-      padding: 20px 24px;
-      background: var(--surface);
-      border: 1px solid var(--pink-dim);
-      border-left: 4px solid var(--pink);
-      border-radius: 10px;
-      text-decoration: none;
-      transition: border-color 0.15s ease, background 0.15s ease;
+      gap: 8px 14px;
+      margin-top: 18px;
     }
-    .demo-box:hover { border-color: var(--pink); }
-    .demo-box:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
-    .demo-text { display: flex; flex-direction: column; gap: 4px; }
-    .demo-title { color: #fff; font-size: 1.1rem; font-weight: 600; }
-    .demo-sub { color: var(--muted); font-size: 0.85rem; }
+    .demo-sub { color: var(--muted); font-size: 0.72rem; }
     .demo-go {
       flex-shrink: 0;
+      text-decoration: none;
       background: var(--pink);
       color: var(--bg);
       font-weight: 600;
@@ -59,7 +48,8 @@
       border-radius: 6px;
       transition: background 0.15s ease;
     }
-    .demo-box:hover .demo-go { background: var(--pink-dim); }
+    .demo-go:hover { background: var(--pink-dim); }
+    .demo-go:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
   </style>
 </head>
 <body class="wide">
@@ -78,13 +68,10 @@
         every transaction into a category with rules, and tracks net worth and an investment
         portfolio against its deposits. Shown with made-up demo data.
       </p>
-      <a class="demo-box" href="demo/">
-        <span class="demo-text">
-          <span class="demo-title">Try the live demo</span>
-          <span class="demo-sub">The full app, running in your browser &middot; made-up data &middot; first load ~20&nbsp;s</span>
-        </span>
-        <span class="demo-go">Open demo &rarr;</span>
-      </a>
+      <p class="demo-row">
+        <a class="demo-go" href="demo/">Open demo &rarr;</a>
+        <span class="demo-sub">runs in your browser &middot; made-up data &middot; first load ~20&nbsp;s</span>
+      </p>
     </section>
 
     <div class="showcase" tabindex="0" role="region" aria-label="Screenshots: scroll sideways for more">
