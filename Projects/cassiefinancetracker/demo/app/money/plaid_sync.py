@@ -36,6 +36,8 @@
   after Link, so it asks with async_update, and Plaid answers PRODUCT_NOT_READY until it has them.
   An error there is the result's `deposits_error`, never the Item's `last_error`; `describe`
   notes it (all but PRODUCT_NOT_READY), and the next sync asks again.
+- The tracking start (`tracking_from`, the meta key TRACKING_FROM that tools.start_tracking sets):
+  nothing dated before it is stored, posted, pending or a deposit, and deposits are fetched from it.
 - `sync_all` syncs every Item by its product. When one fails, Plaid's error code (or another
   error's class name) goes in `last_error` and the others still sync, unless Plaid couldn't be
   reached at all (NETWORK): then the rest aren't tried. `describe` turns the results into the
@@ -66,6 +68,13 @@ PLAID_ID_PREFIX = "plaid:"  # a Plaid row's id: plaid:<transaction_id>
 _NOT_PLAID = f"id NOT LIKE '{PLAID_ID_PREFIX}%'"  # SQL: a row that came from a CSV, not from Plaid
 MUTATION = "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"
 MAX_RESTARTS = 3  # reads started again after a mutation before giving up
+TRACKING_FROM = "tracking_from"  # meta: ISO day nothing before which is kept (tools.start_tracking)
+
+
+def tracking_from(conn: sqlite3.Connection) -> date | None:
+    """The first day the app keeps anything from, or None: everything Plaid has."""
+    value = db.get_meta(conn, TRACKING_FROM)
+    return date.fromisoformat(value) if value else None
 
 
 @dataclass(frozen=True)
@@ -234,10 +243,11 @@ def _row(txn: dict) -> tuple[str, date, int, str, str | None, str | None]:
     )
 
 
-def _insert(conn: sqlite3.Connection, txn: dict, link: Link, batch_id: str) -> bool:
-    """Store a posted Plaid row, unless the account's CSV rows already cover it. True if stored."""
+def _insert(conn: sqlite3.Connection, txn: dict, link: Link, batch_id: str, start: date | None = None) -> bool:
+    """Store a posted Plaid row, unless it's from before the tracking start (`start`) or the
+    account's CSV rows already cover it. True if stored."""
     row_id, day, amount, description, category, confidence = _row(txn)
-    if link.cutover is not None and day < link.cutover:
+    if (link.cutover is not None and day < link.cutover) or (start is not None and day < start):
         return False
     if conn.execute("SELECT 1 FROM transactions WHERE id = ?", (row_id,)).fetchone():
         return False  # stored by an earlier sync; it never takes a CSV row as well
@@ -314,15 +324,19 @@ def _store_balances(conn: sqlite3.Connection, accounts: list[dict], links: dict[
     return written
 
 
-def _store_pending(conn: sqlite3.Connection, txns: Iterable[dict], links: dict[str, Link]) -> None:
-    """Pending rows of linked accounts into plaid_pending (a changed one replaces what's there); a
-    posted row clears its own id there and the pending row it names, if Plaid hasn't removed it yet."""
+def _store_pending(conn: sqlite3.Connection, txns: Iterable[dict], links: dict[str, Link],
+                   start: date | None = None) -> None:
+    """Pending rows of linked accounts, from the tracking start (`start`) on, into plaid_pending (a
+    changed one replaces what's there); a posted row clears its own id there and the pending row it
+    names, if Plaid hasn't removed it yet."""
     for txn in txns:
         if txn.get("pending"):
             link = links.get(txn["account_id"])
             if link is None:
                 continue
             _, day, amount, description, category, confidence = _row(txn)
+            if start is not None and day < start:
+                continue
             conn.execute(
                 "INSERT OR REPLACE INTO plaid_pending (transaction_id, account_id, date, amount_cents, description,"
                 " plaid_category, plaid_confidence) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -354,20 +368,21 @@ def sync_transactions(conn: sqlite3.Connection, plaid: Plaid, item: Item, today:
         return [(t, links[t["account_id"]]) for t in txns if not t.get("pending") and t["account_id"] in links]
 
     batch_id = db.unique_batch_id(conn, f"{PLAID_BATCH_PREFIX}{now:%Y%m%dT%H%M%S}-{item.institution}")
+    start = tracking_from(conn)
     added = modified = 0
     # db.set_balance commits inside this block. That's safe: everything here is idempotent, so a
     # failure after it repeats harmlessly on the next sync, which starts from the old cursor.
     with conn:
         for txn, link in posted(changes.added):
-            added += _insert(conn, txn, link, batch_id)
+            added += _insert(conn, txn, link, batch_id, start)
         for txn, link in posted(changes.modified):
             if _update(conn, txn):
                 modified += 1
             else:  # not stored yet: it's new to us, cutover rules and all
-                added += _insert(conn, txn, link, batch_id)
+                added += _insert(conn, txn, link, batch_id, start)
         removed = _remove(conn, changes.removed)
         conn.executemany("DELETE FROM plaid_pending WHERE transaction_id = ?", [(t,) for t in changes.removed])
-        _store_pending(conn, changes.added + changes.modified, links)
+        _store_pending(conn, changes.added + changes.modified, links, start)
         transfers.flag_transfers(conn, batch_id)
         snapshots = _store_balances(conn, accounts, links, today)
         conn.execute(
@@ -465,9 +480,12 @@ def _investment_links(conn: sqlite3.Connection, item_id: str) -> dict[str, int]:
 
 
 def _deposits_start(conn: sqlite3.Connection, item: Item, today: date) -> date:
-    """Two years back on a first fetch; else 30 days before the last one reached, never further back."""
+    """Two years back on a first fetch; else 30 days before the last one reached, never further back;
+    and never before the tracking start."""
     (through,) = conn.execute("SELECT deposits_through FROM plaid_items WHERE item_id = ?", (item.item_id,)).fetchone()
     earliest = today - timedelta(days=DEPOSIT_HISTORY_DAYS)
+    if (start := tracking_from(conn)) is not None:
+        earliest = max(earliest, start)
     if through is None:
         return earliest
     return max(date.fromisoformat(through) - timedelta(days=DEPOSIT_OVERLAP_DAYS), earliest)
