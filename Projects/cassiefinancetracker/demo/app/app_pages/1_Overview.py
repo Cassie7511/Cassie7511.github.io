@@ -1,7 +1,7 @@
 """Overview: net worth today, then income, rent & utilities, spending, money invested and the
 investments' value for a month or a longer period (3, 6 or 12 months, or all time), plus what the
 money was made of and how it moved: savings rate and other stats, the portfolio (its value against
-your deposits, then what it holds: Allocation and Top holdings), two breakdown panels (donut or bars), spending by category over time, top
+your deposits, then what it holds: a summary box and a tile per position), two breakdown panels (donut or bars), spending by category over time, top
 merchants and recurring charges."""
 
 from contextlib import closing
@@ -129,36 +129,23 @@ def account_pick(accounts, snapshots) -> int | None:
     return picked if picked in names else None
 
 
-def holdings_part(held: pd.DataFrame) -> None:
+def holdings_part(held: pd.DataFrame, before: pd.DataFrame) -> None:
     """Under the Portfolio's chart: what the picked accounts hold, from their newest holdings
-    snapshots. Allocation (by asset class, as the breakdown panels' bars) and Top holdings (the
-    largest positions). Nothing is drawn without holdings."""
+    snapshots. A summary box (value, day's gain, total gain, cash, positions), then a small tile per
+    position, the same security across accounts as one. Nothing is drawn without holdings."""
     if held.empty:
         return
     st.subheader("Holdings")
+    positions = holdings.positions(held, before)
+    st.markdown(holdings.boxes_html(positions, holdings.summary(positions)), unsafe_allow_html=True)
     st.caption(holdings.source_line(held))
-    b = holdings.allocation(held)
-    if not b.is_empty:
-        show_chart(breakdown_bars(b), breakdown_alt(b, holdings.as_of_text(held)), key="portfolio_allocation")
-    top = holdings.top_holdings(held)
-    st.dataframe(
-        pd.DataFrame({
-            "Holding": top["label"],
-            "Name": top["name"],
-            "Value": [fmt_money(int(c)) for c in top["value_cents"]],
-            "Share": [f"{s:.1%}" for s in top["share"]],
-        }),
-        hide_index=True,
-        width="stretch",
-        column_config=money_columns("Value", "Share"),
-    )
 
 
-def portfolio_section(accounts, snapshots, flows: pd.DataFrame, held: pd.DataFrame) -> None:
+def portfolio_section(accounts, snapshots, flows: pd.DataFrame, held: pd.DataFrame, before: pd.DataFrame) -> None:
     """The investment accounts like a trading app: an Account picker (All, or one of them), a boxed
     headline (the value, its change over the range, and how much of that was deposits versus the
     market), a range picker of its own (it doesn't follow Show), and the chart; then what the picked
-    accounts hold (`held`: db.latest_holdings'). `flows` is balances.deposits'; a row that's no one
+    accounts hold (`held` and `before`: db.latest_holdings', newest and previous). `flows` is balances.deposits'; a row that's no one
     account's counts only in All."""
     if balances.portfolio(accounts, snapshots, flows, "All") is None:
         theme.callout(
@@ -169,7 +156,8 @@ def portfolio_section(accounts, snapshots, flows: pd.DataFrame, held: pd.DataFra
     picked = account_pick(accounts, snapshots)
     if picked is not None:
         accounts, flows = [a for a in accounts if a["id"] == picked], flows[flows["account_id"] == picked]
-    held = held[held["account_id"].isin([a["id"] for a in accounts])]
+    picked_ids = [a["id"] for a in accounts]
+    held, before = held[held["account_id"].isin(picked_ids)], before[before["account_id"].isin(picked_ids)]
     box = st.container()  # filled once the range is known, but shown above the range picker
     key = st.segmented_control(
         "Range", balances.PORTFOLIO_RANGES, default="1Y", required=True, key="portfolio_range",
@@ -210,7 +198,7 @@ def portfolio_section(accounts, snapshots, flows: pd.DataFrame, held: pd.DataFra
             width="stretch",
             column_config=money_columns("Value", "Deposits", "Market"),
         )
-    holdings_part(held)
+    holdings_part(held, before)
 
 
 def show_chart(fig, alt: str, key: str | None = None) -> None:
@@ -300,6 +288,7 @@ with closing(db.connect()) as conn:  # the accounts the user hid are left out of
     accounts = db.list_accounts(conn, include_hidden=False)
     snapshots = balances.load_snapshots(conn, include_hidden=False)
     held = db.latest_holdings(conn, [a["id"] for a in accounts])
+    before = db.latest_holdings(conn, [a["id"] for a in accounts], previous=True)
     # Except in working out the Portfolio's deposits: hiding a bank account doesn't change them.
     every_row, every_account = db.load_transactions(conn), db.list_accounts(conn)
     plaid_deposits, from_plaid = plaid_sync.load_deposits(conn), plaid_sync.deposits_from_plaid(conn)
@@ -325,7 +314,7 @@ if df.empty:
     # No bank rows here, but an investment account's values (and Plaid's deposits) still make a Portfolio.
     if balances.portfolio(accounts, snapshots, flows, "All") is not None:
         st.header("Portfolio")
-        portfolio_section(accounts, snapshots, flows, held)
+        portfolio_section(accounts, snapshots, flows, held, before)
     st.stop()
 
 totals = month_totals(df, cats)
@@ -375,7 +364,7 @@ biggest_swatch = (
 small_tiles(kpis, biggest_swatch)
 
 st.header("Portfolio")
-portfolio_section(accounts, snapshots, flows, held)
+portfolio_section(accounts, snapshots, flows, held, before)
 
 st.header("Breakdown")
 left_before = st.session_state.get("breakdown_left_shown")  # what the left panel showed last run

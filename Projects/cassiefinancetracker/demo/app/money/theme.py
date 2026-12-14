@@ -362,6 +362,36 @@ _CSS = Template(
 @container (max-width: 26rem) {
   .stApp .ns-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Holdings: a summary box (label left, amount right, one row each) and a grid of small tiles, one per
+   position, its left edge sage or red by the day's change (the ▲/▼ and the sign say it too). */
+.stApp .ns-holdings-summary {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 2rem; row-gap: 0.2rem;
+  background: $surface; border: 1px solid $border; border-radius: 8px; padding: 12px 16px;
+  margin: 0.25rem 0 0.75rem; max-width: 26rem; font-variant-numeric: tabular-nums;
+}
+.stApp .ns-hs-label { color: $muted; font-size: 0.9rem; }
+.stApp .ns-hs-value { color: $text; font-size: 0.95rem; text-align: right; white-space: nowrap; }
+.stApp .ns-hs-value.ns-hs-big { font-size: 1.15rem; }
+.stApp .ns-holding-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+.stApp .ns-holding {
+  background: $surface; border: 1px solid $border; border-left: 3px solid var(--ns-edge, $border);
+  border-radius: 8px; padding: 10px 12px; min-width: 0; transition: border-color 0.15s ease;
+  font-variant-numeric: tabular-nums;
+}
+.stApp .ns-holding:hover { border-top-color: $pinkDim; border-right-color: $pinkDim; border-bottom-color: $pinkDim; }
+.stApp .ns-holding-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.stApp .ns-holding-symbol { color: $pink; font-weight: 600; font-size: 1rem; overflow-wrap: anywhere; }
+.stApp .ns-holding-share { color: $muted; font-size: 0.8rem; white-space: nowrap; }
+.stApp .ns-holding-name {
+  color: $muted; font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stApp .ns-holding-value { color: $text; font-size: 1.15rem; font-weight: 400; margin-top: 2px; }
+.stApp .ns-holding-line { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stApp .ns-holding-qty { color: $muted; font-size: 0.75rem; margin-top: 2px; }
+.stApp .ns-holding-muted .ns-holding-symbol { color: $muted; font-weight: 400; }
 .stApp .ns-callout {
   background: $surface; border: 1px solid $border; border-left: 3px solid var(--ns-accent);
   border-radius: 8px; padding: 12px 16px; margin: 0.25rem 0 1rem; color: $text;
@@ -619,6 +649,53 @@ def kpi_row(tiles: list[str]) -> str:
     """kpi_tile()s side by side in one row; on a narrow page they wrap into rows of three (then two)
     instead of squeezing, and each value shrinks with its tile rather than wrapping."""
     return f'<div class="ns-kpi-grid"><div class="ns-kpi-row" style="--ns-cols:{len(tiles)}">{"".join(tiles)}</div></div>'
+
+
+def _changed(text: str, direction: str | None) -> str:
+    """A gain or loss: sage and ▲ up, red and ▼ down, muted flat; the sign in `text` says it too."""
+    css_class, glyph = _CHANGE[direction]
+    glyph_html = f'<span aria-hidden="true">{glyph}</span>' if glyph else ""
+    return f'<span class="{css_class}">{glyph_html}{html.escape(text)}</span>'
+
+
+def holdings_summary_html(rows: Sequence[tuple[str, str, str | None]]) -> str:
+    """The holdings' summary box: (label, amount, direction) rows, label muted on the left, amount on
+    the right; a direction ("up", "down") colours the amount as a change and adds its ▲/▼. The first
+    row (the value) is a little bigger."""
+    cells = []
+    for i, (label, amount, direction) in enumerate(rows):
+        big = " ns-hs-big" if i == 0 else ""
+        shown = _changed(amount, direction) if direction else html.escape(amount)
+        cells.append(f'<span class="ns-hs-label">{html.escape(label)}</span>'
+                     f'<span class="ns-hs-value{big}">{shown}</span>')
+    return f'<div class="ns-holdings-summary">{"".join(cells)}</div>'
+
+
+def holding_tile_html(symbol: str, name: str, value: str, share: str,
+                      changes: Sequence[tuple[str, str | None]] = (), detail: str = "",
+                      edge: str | None = None, muted: bool = False) -> str:
+    """One position's tile: its symbol and share of the whole, its name, its value, then each change
+    line (text, direction) and a muted detail line (shares and price). `edge` is "up" or "down": the
+    left edge in sage or red (None: the border's colour)."""
+    p = palette()
+    edge_color = {"up": p["sage"], "down": p["red"]}.get(edge or "")
+    style = f' style="--ns-edge:{edge_color}"' if edge_color else ""
+    classes = "ns-holding ns-holding-muted" if muted else "ns-holding"
+    lines = "".join(f'<div class="ns-holding-line">{_changed(text, direction)}</div>' for text, direction in changes)
+    detail_html = f'<div class="ns-holding-qty">{html.escape(detail)}</div>' if detail else ""
+    return (
+        f'<div class="{classes}"{style}>'
+        f'<div class="ns-holding-top"><span class="ns-holding-symbol">{html.escape(symbol)}</span>'
+        f'<span class="ns-holding-share">{html.escape(share)}</span></div>'
+        f'<div class="ns-holding-name" title="{html.escape(name)}">{html.escape(name)}</div>'
+        f'<div class="ns-holding-value">{html.escape(value)}</div>'
+        f"{lines}{detail_html}"
+        "</div>"
+    )
+
+
+def holding_grid_html(tiles: Sequence[str]) -> str:
+    return f'<div class="ns-holding-grid">{"".join(tiles)}</div>'
 
 
 HeroRow = tuple[str, str] | tuple[str, str, str | None]

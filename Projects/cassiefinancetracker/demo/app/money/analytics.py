@@ -190,13 +190,6 @@ def _finish(name: str, rows: pd.DataFrame, total_label: str, empty: str, caption
     return Breakdown(name, rows[ROW_COLUMNS], total, total_label, empty, caption)
 
 
-def make_breakdown(name: str, parts: pd.DataFrame, total_label: str, empty: str,
-                   caption: str | None = None) -> Breakdown:
-    """A Breakdown from parts (label, amount_cents, slot, detail) already in the order to show: the
-    shares are worked out here. For wholes made outside this module (money/holdings.py's Allocation)."""
-    return _finish(name, parts, total_label, empty, caption)
-
-
 def _main_category(spend: pd.DataFrame) -> dict[str, str]:
     """Merchant -> the category most of its spending went to."""
     by = spend.groupby(["merchant", "category"], as_index=False)["cost"].sum()

@@ -8,7 +8,8 @@ no import history (both removed 2026-12-03). A bank or credit card account has i
 investment account has its values instead, which come only from Plaid: there's no adding one or
 typing its value by hand (removed 2026-12-13). An older hand-added one that isn't linked keeps its
 past values and has Connect with Plaid on its card (plaid_ui.card_connect). Once Plaid has sent what
-an investment account holds, its card has Holdings (N): its newest snapshot (money/holdings.py).
+an investment account holds, its card has Holdings (N): a summary box and a tile per position
+(money/holdings.py).
 Under the title, the My real banks | Practice switch (money/workspace.py), once a Sandbox key is in.
 At the bottom, Disconnect and delete (plaid_ui.disconnect_section), which finishes on the next run
 before the database is opened (plaid_ui.finish_delete)."""
@@ -106,22 +107,19 @@ def entered_values(
             st.rerun()
 
 
-def holdings_box(held: pd.DataFrame, own: list[balances.Snapshot]) -> None:
-    """An investment account's newest holdings, largest first, with the day they're for and where they
-    came from. When they don't add up to the account's value that day, a Not itemized row makes up
-    the difference. No holdings: nothing is drawn."""
+def holdings_box(held: pd.DataFrame, before: pd.DataFrame, own: list[balances.Snapshot]) -> None:
+    """An investment account's newest holdings: a summary box (its value, the day's gain, the total
+    gain, cash, positions), then a small tile per position, largest first, and the day they're for.
+    When they don't add up to the account's value that day, a Not itemized tile makes up the
+    difference. No holdings: nothing is drawn."""
     if held.empty:
         return
     day = date.fromisoformat(held["as_of"].iloc[0])
     value = next((s.value_cents for s in own if s.as_of == day), None)
-    with st.expander(f"Holdings ({len(held)})"):
-        st.dataframe(
-            holdings.table(held, value),
-            hide_index=True,
-            width="stretch",
-            column_config={name: st.column_config.TextColumn(name, alignment="right")
-                           for name in ("Quantity", "Price", "Value", "Share", "Gain/loss")},
-        )
+    positions = holdings.positions(held, before)
+    with st.expander(f"Holdings ({len(positions)})"):
+        st.markdown(holdings.boxes_html(positions, holdings.summary(positions, value),
+                                        holdings.not_itemized_cents(held, value)), unsafe_allow_html=True)
         st.markdown(meta_line(holdings.source_line(held)), unsafe_allow_html=True)
 
 
@@ -235,6 +233,7 @@ def account_card(
     tx: pd.DataFrame,
     plaid_view: plaid_ui.PlaidView,
     held: pd.DataFrame | None = None,
+    before: pd.DataFrame | None = None,
 ) -> None:
     aid, name = account["id"], account["name"]
     flash_key = f"account_flash-{aid}"
@@ -273,7 +272,7 @@ def account_card(
             if not linked:  # an older hand-added one: its values can only come from Plaid now
                 plaid_ui.card_connect(plaid_view, aid, name)
             if held is not None:
-                holdings_box(held, own)
+                holdings_box(held, before if before is not None else held.iloc[0:0], own)
             if own:
                 with st.expander(f"Past values ({len(own)})"):
                     if linked:
@@ -299,7 +298,7 @@ def account_sections(conn: sqlite3.Connection, accounts: list[sqlite3.Row], plai
     summaries = db.account_summaries(conn)
     snapshots = balances.load_snapshots(conn)
     tx = db.load_transactions(conn)  # hidden accounts' too: their cards show their balances in full
-    held = db.latest_holdings(conn)
+    held, before = db.latest_holdings(conn), db.latest_holdings(conn, previous=True)
 
     def section(title: str, group: list[sqlite3.Row]) -> None:
         if not group:
@@ -308,7 +307,7 @@ def account_sections(conn: sqlite3.Connection, accounts: list[sqlite3.Row], plai
         for account in group:
             own = [s for s in snapshots if s.account_id == account["id"]]
             account_card(conn, account, summaries.get(account["id"]), own, tx, plaid_view,
-                         held[held["account_id"] == account["id"]])
+                         held[held["account_id"] == account["id"]], before[before["account_id"] == account["id"]])
 
     visible = [a for a in accounts if not a["hidden"]]
     hidden = [a for a in accounts if a["hidden"]]

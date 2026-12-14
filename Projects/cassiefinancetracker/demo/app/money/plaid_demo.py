@@ -23,7 +23,8 @@ other database the app acts as if Plaid isn't set up. Nothing here touches the n
   `seeding`, as tests/seed.py builds the demo database. Otherwise every `current` is None, so a
   sync in the running demo stores nothing new and writes no balance; only "last synced" moves.
 - /investments/holdings/get: what Edward Jones holds (demo.generate.demo_holdings: real funds,
-  made-up amounts and prices, adding up to its value on `as_of`), with their securities, also only
+  made-up amounts and prices, adding up to its value on `as_of`; the same shares every day, so the
+  prices move with the value), with their securities, also only
   while `seeding`. Otherwise no holdings, so the running demo's sync keeps the seeded snapshot.
 - Connecting (Link, the public token exchange, Sandbox tokens) and removing a connection raise
   PlaidError("DEMO"): the demo's banks are made up, and Connect with Plaid says so instead of
@@ -36,7 +37,7 @@ import os
 import re
 import sqlite3
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from functools import cached_property
 from pathlib import Path
 
@@ -199,10 +200,12 @@ class DemoPlaid(Plaid):
         accounts = self._accounts(access_token)  # an unknown token raises, as every call here does
         holdings, securities = [], {}
         for name, mask, kind, _, _ in _item_accounts(access_token) if self.seeding else ():
-            known = [cents for day, cents in self._values.get(app_name(name, mask), []) if day <= self.as_of]
+            values = self._values.get(app_name(name, mask), [])
+            known = [cents for day, cents in values if day <= self.as_of]
             if kind != "investment" or not known:
                 continue
-            for h in demo_holdings(known[-1]):
+            at_end = [cents for day, cents in values if day <= END]
+            for h in demo_holdings(known[-1], at_end[-1] if at_end else None, day_before=self.as_of == END - timedelta(days=1)):
                 holdings.append({
                     "account_id": _account_id(mask),
                     "security_id": h.security_id,

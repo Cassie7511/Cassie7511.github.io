@@ -506,7 +506,8 @@ def edward_jones_values(savings: list[Txn], months: list[tuple[int, int]], seed:
 # What Edward Jones holds in the demo (plaid_demo serves it as Plaid's holdings): real, well-known
 # funds (the user's choice, 2026-12-13), with made-up shares of the value and made-up prices, so the
 # parts add up to the demo's value, not to anything the funds really cost. (security id, ticker, name,
-# Plaid's type, share of the value, made-up price, cost basis as a share of the position's value)
+# Plaid's type, share of the value, made-up price on END, cost basis as a share of the position's
+# value on END)
 DEMO_HOLDINGS = (
     ("demo-sec-vti", "VTI", "Vanguard Total Stock Market ETF", "etf", 0.38, 290.00, 0.82),
     ("demo-sec-agthx", "AGTHX", "American Funds Growth Fund of America", "mutual fund", 0.22, 74.00, 0.88),
@@ -529,15 +530,26 @@ class Holding:
     cost_basis_cents: int | None
 
 
-def demo_holdings(value_cents: int) -> list[Holding]:
-    """Edward Jones's holdings when it's worth `value_cents`: each fund its share of the value (whole
-    cents), a quantity of value / price to 4 places, and cash for what's left, so the values add up
-    to `value_cents` exactly. Cash has no cost basis."""
+# How much each fund's price had moved by the day before END, beyond the account's own move (so the
+# demo's day's gains differ by fund, as real ones do); fixed, so every build is the same.
+DEMO_DAY_BEFORE_MOVE = {"VTI": -0.004, "AGTHX": 0.006, "VXUS": -0.009, "BND": 0.002, "AAPL": 0.011}
+
+
+def demo_holdings(value_cents: int, end_value_cents: int | None = None, day_before: bool = False) -> list[Holding]:
+    """Edward Jones's holdings on a day it's worth `value_cents` (END's value is `end_value_cents`,
+    the same unless given). Each fund holds the same number of shares every day: its share of END's
+    value at its END price, to 4 places. Its value that day is its share of `value_cents` (whole
+    cents), so its price moves with the account; cash is what's left, so the values add up to
+    `value_cents` exactly. The cost basis is fixed (from END's value); cash has none. `day_before`:
+    each fund's value less its DEMO_DAY_BEFORE_MOVE (so today's prices differ from yesterday's by
+    more than the account's move, and not all the same way)."""
+    end_value_cents = value_cents if end_value_cents is None else end_value_cents
     out = []
-    for security_id, ticker, name, kind, share, price, basis in DEMO_HOLDINGS:
-        cents = round(value_cents * share)
-        out.append(Holding(security_id, ticker, name, kind, round(cents / 100 / price, 4), price, cents,
-                           round(cents * basis)))
+    for security_id, ticker, name, kind, share, end_price, basis in DEMO_HOLDINGS:
+        quantity = round(end_value_cents * share / 100 / end_price, 4)
+        cents = round(value_cents * share * (1 - DEMO_DAY_BEFORE_MOVE[ticker] if day_before else 1))
+        out.append(Holding(security_id, ticker, name, kind, quantity, round(cents / 100 / quantity, 4) if quantity
+                           else end_price, cents, round(end_value_cents * share * basis)))
     rest = value_cents - sum(h.value_cents for h in out)
     security_id, ticker, name, kind = DEMO_CASH
     out.append(Holding(security_id, ticker, name, kind, rest / 100, 1.0, rest, None))

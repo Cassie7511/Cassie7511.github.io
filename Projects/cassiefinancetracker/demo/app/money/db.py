@@ -465,22 +465,32 @@ def replace_holdings(conn: sqlite3.Connection, account_id: int, as_of: date | st
     return len(rows)
 
 
-def latest_holdings(conn: sqlite3.Connection, account_ids: list[int] | None = None) -> pd.DataFrame:
+def latest_holdings(conn: sqlite3.Connection, account_ids: list[int] | None = None,
+                    previous: bool = False) -> pd.DataFrame:
     """Each account's newest snapshot of holdings (HOLDING_COLUMNS), largest value first: every
-    account's, or only `account_ids`' (an empty list gives none). value_cents is int64 (a row without
-    one counts as 0); cost_basis_cents stays NaN where unknown."""
+    account's, or only `account_ids`' (an empty list gives none). `previous`: instead, each account's
+    snapshot from the day before its newest one it has (for the day's change); an account with only
+    one day has none. value_cents is int64 (a row without one counts as 0); cost_basis_cents stays
+    NA where unknown."""
     where, params = "", ()
     if account_ids is not None:
         if not account_ids:
-            return pd.DataFrame(columns=list(HOLDING_COLUMNS))
+            return _holdings_frame([])
         where, params = f"AND h.account_id IN ({', '.join('?' * len(account_ids))})", tuple(account_ids)
+    newest = "SELECT account_id, MAX(as_of) AS as_of FROM holdings GROUP BY account_id"
+    if previous:
+        newest = (f"SELECT h2.account_id, MAX(h2.as_of) AS as_of FROM holdings h2 JOIN ({newest}) n"
+                  " ON n.account_id = h2.account_id AND h2.as_of < n.as_of GROUP BY h2.account_id")
     rows = conn.execute(
         f"SELECT {', '.join('h.' + c for c in HOLDING_COLUMNS)} FROM holdings h"
-        " JOIN (SELECT account_id, MAX(as_of) AS as_of FROM holdings GROUP BY account_id) newest"
-        " ON newest.account_id = h.account_id AND newest.as_of = h.as_of"
+        f" JOIN ({newest}) pick ON pick.account_id = h.account_id AND pick.as_of = h.as_of"
         f" WHERE 1 = 1 {where} ORDER BY h.value_cents DESC, h.account_id, h.security_key",
         params,
     ).fetchall()
+    return _holdings_frame(rows)
+
+
+def _holdings_frame(rows) -> pd.DataFrame:
     df = pd.DataFrame([tuple(r) for r in rows], columns=list(HOLDING_COLUMNS))
     df["value_cents"] = df["value_cents"].fillna(0).astype("int64")
     df["cost_basis_cents"] = pd.to_numeric(df["cost_basis_cents"]).astype("Int64")
