@@ -27,6 +27,39 @@
     }
     .showcase-hint { color: var(--muted); font-size: 0.8rem; text-align: right; }
     @media (max-width: 700px) { .showcase figure { flex-basis: 92%; } }
+
+    /* The live-demo call to action: a whole-box link under the description. */
+    .demo-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px 24px;
+      margin-top: 22px;
+      padding: 20px 24px;
+      background: var(--surface);
+      border: 1px solid var(--pink-dim);
+      border-left: 4px solid var(--pink);
+      border-radius: 10px;
+      text-decoration: none;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .demo-box:hover { border-color: var(--pink); }
+    .demo-box:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
+    .demo-text { display: flex; flex-direction: column; gap: 4px; }
+    .demo-title { color: #fff; font-size: 1.1rem; font-weight: 600; }
+    .demo-sub { color: var(--muted); font-size: 0.85rem; }
+    .demo-go {
+      flex-shrink: 0;
+      background: var(--pink);
+      color: var(--bg);
+      font-weight: 600;
+      font-size: 0.9rem;
+      padding: 9px 18px;
+      border-radius: 6px;
+      transition: background 0.15s ease;
+    }
+    .demo-box:hover .demo-go { background: var(--pink-dim); }
   </style>
 </head>
 <body class="wide">
@@ -45,10 +78,13 @@
         every transaction into a category with rules, and tracks net worth and an investment
         portfolio against its deposits. Shown with made-up demo data.
       </p>
-      <p style="margin:4px 0 0;">
-        <a class="more" href="demo/" style="margin-top:0;">Try the live demo &rarr;</a>
-        <span class="file-label">&nbsp;runs in your browser &middot; made-up data &middot; first load ~20&nbsp;s</span>
-      </p>
+      <a class="demo-box" href="demo/">
+        <span class="demo-text">
+          <span class="demo-title">Try the live demo</span>
+          <span class="demo-sub">The full app, running in your browser &middot; made-up data &middot; first load ~20&nbsp;s</span>
+        </span>
+        <span class="demo-go">Open demo &rarr;</span>
+      </a>
     </section>
 
     <div class="showcase" tabindex="0" role="region" aria-label="Screenshots: scroll sideways for more">
