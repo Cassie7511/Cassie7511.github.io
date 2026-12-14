@@ -383,6 +383,34 @@ _CSS = Template(
 @container (max-width: 26rem) {
   .stApp .ns-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* The Overview's tiles as keyed Streamlit containers (Overview.tile_grid), laid out like ns-kpi-row,
+   each with an invisible button over it: a click anywhere on a tile opens its popup. */
+.stApp .st-key-kpi_wrap { container-type: inline-size; margin-bottom: 0.75rem; }
+.stApp .st-key-kpi_tiles {
+  display: grid !important; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; align-items: stretch !important;
+}
+.stApp .st-key-kpi_tiles > * { width: auto !important; min-width: 0; }
+@container (max-width: 60rem) {
+  .stApp .st-key-kpi_tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 26rem) {
+  .stApp .st-key-kpi_tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.stApp [class*="st-key-kpi_tile_"] { position: relative; gap: 0; height: 100%; }
+.stApp [class*="st-key-kpi_tile_"] .ns-kpi { container-type: inline-size; height: 100%; }
+.stApp [class*="st-key-kpi_tile_"] .ns-kpi-value { font-size: clamp(1.1rem, 19cqi, 1.75rem); white-space: nowrap; }
+/* Every tile as tall as the row's tallest: each wrapper down to the tile fills its cell. */
+.stApp [class*="st-key-kpi_tile_"] .stElementContainer:has(.ns-kpi),
+.stApp [class*="st-key-kpi_tile_"] .stMarkdown,
+.stApp [class*="st-key-kpi_tile_"] .stMarkdown > div,
+.stApp [class*="st-key-kpi_tile_"] [data-testid="stMarkdownContainer"] { height: 100%; margin-bottom: 0; }
+.stApp [class*="st-key-kpi_open_"] { position: absolute; inset: 0; z-index: 1; margin: 0; }
+.stApp [class*="st-key-kpi_open_"] div { height: 100%; }  /* the button's wrappers, so it covers the whole tile */
+.stApp [class*="st-key-kpi_open_"] button {
+  width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; min-height: 0;
+}
+.stApp [class*="st-key-kpi_tile_"]:hover .ns-kpi { border-color: $pinkDim; }
+.stApp [class*="st-key-kpi_tile_"]:has(button:focus-visible) .ns-kpi { outline: 2px solid $pink; outline-offset: 2px; }
 /* Holdings: a summary box (label left, amount right, one row each) with a grid of small tiles to its
    right, one per position, each tile's left edge sage or red by the day's change (the ▲/▼ and the
    sign say it too). On a narrow page the tiles drop below the box. */

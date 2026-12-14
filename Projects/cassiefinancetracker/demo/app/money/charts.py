@@ -131,7 +131,8 @@ def donut_chart(b: Breakdown) -> go.Figure:
         margin=dict(l=8, r=8, t=8, b=8),
         showlegend=True,
         legend=dict(
-            orientation="v", x=0.5, xanchor="center", y=DONUT_Y[0] - 0.05, yanchor="top", font=dict(size=12)
+            orientation="v", x=0.5, xanchor="center", y=DONUT_Y[0] - 0.05, yanchor="top", font=dict(size=12),
+            itemclick=False, itemdoubleclick=False,  # a click opens a part's table; it never hides or isolates slices
         ),
         uniformtext=dict(minsize=11, mode="hide"),  # a percent that doesn't fit its slice is hidden, not clipped
         # The click targets' axes: a square from -1 to 1 over the pie's domain, so (x, y) = (sin, cos)

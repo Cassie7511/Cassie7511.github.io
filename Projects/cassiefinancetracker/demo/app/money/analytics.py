@@ -331,6 +331,26 @@ def part_items(b: Breakdown, label: str, tx: pd.DataFrame, cats: Categories, mon
     return items[picked].reset_index(drop=True)
 
 
+TILE_KINDS = {"income": ("income",), "housing": ("housing",), "spending": ("spending",),
+              "investing": ("investing",), "net": ("income", "housing", "spending")}
+
+
+def tile_items(key: str, tx: pd.DataFrame, months: list[str]) -> pd.DataFrame:
+    """The transactions behind one of the Overview's tiles (TILE_KINDS' key), ITEM_COLUMNS plus kind,
+    biggest first, each amount as the tile counts it so they add up to the tile: money in for
+    income, money out for rent & utilities, spending and invested (a refund is negative), and for
+    net the account's own sign (income in, the rest out)."""
+    kinds = TILE_KINDS[key]
+    rows = tx[tx["kind"].isin(kinds) & tx["month"].isin(months)].copy()
+    if key not in ("income", "net"):
+        rows["amount_cents"] = -rows["amount_cents"]
+    rows = rows.assign(size=rows["amount_cents"].abs()).sort_values(
+        ["size", "date", "merchant"], ascending=[False, False, True], kind="stable")
+    out = rows[[*ITEM_COLUMNS, "kind"]].reset_index(drop=True)
+    out["amount_cents"] = out["amount_cents"].astype("int64")
+    return out
+
+
 # --- extra KPIs --------------------------------------------------------------------------------
 
 

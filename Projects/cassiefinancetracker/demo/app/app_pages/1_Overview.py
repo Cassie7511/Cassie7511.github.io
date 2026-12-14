@@ -289,15 +289,19 @@ def transactions_count(items: pd.DataFrame) -> str:
     return f"{len(items)} transaction{'s' if len(items) != 1 else ''}"
 
 
-def items_dataframe(items: pd.DataFrame, key: str, height: int | str = "auto") -> None:
-    """breakdown_items' rows as a table: real dates and numbers, so a header click sorts them right."""
+def items_dataframe(items: pd.DataFrame, key: str, height: int | str = "auto", kind: bool = False) -> None:
+    """breakdown_items' rows as a table: real dates and numbers, so a header click sorts them right.
+    `kind` adds a Type column (Income, Spending...), for Net's popup."""
+    frame = pd.DataFrame({
+        "Date": items["date"].dt.date,
+        "Merchant": items["merchant"],
+        "Amount": items["amount_cents"] / 100,  # before Category: it's the one to keep in sight when narrow
+        "Category": items["category"],
+    })
+    if kind:
+        frame.insert(3, "Type", [KIND_NAMES.get(k, k) for k in items["kind"]])
     st.dataframe(
-        pd.DataFrame({
-            "Date": items["date"].dt.date,
-            "Merchant": items["merchant"],
-            "Amount": items["amount_cents"] / 100,  # before Category: it's the one to keep in sight when narrow
-            "Category": items["category"],
-        }),
+        frame,
         hide_index=True,
         width="stretch",
         height=height,
@@ -309,17 +313,101 @@ def items_dataframe(items: pd.DataFrame, key: str, height: int | str = "auto") -
     )
 
 
+ALL_PARTS = "All"  # the popup dropdown's first choice: every transaction behind the breakdown
+
+
 def show_part(b: analytics.Breakdown, label: str, tx: pd.DataFrame, cats, months: list[str], when: str) -> None:
-    """A popup of the transactions behind one part of the Breakdown chart (the user's call
-    2026-12-14: click a slice or a bar), biggest first."""
-    items = analytics.part_items(b, label, tx, cats, months)
+    """A popup of the transactions behind one part of a breakdown (the user's call 2026-12-14: click
+    a slice or a bar, or the Income, Rent & utilities or Spending tile, which opens on All), biggest
+    first, with a dropdown to move to another part while it's open."""
+    parts = [ALL_PARTS, *(str(l) for l in b.rows["label"])]
 
     def body() -> None:
-        total = int(items["amount_cents"].sum())
-        st.caption(f"{when} · {transactions_count(items)} · {fmt_money(total)}")
-        items_dataframe(items, key=f"{BREAKDOWN_KEY}_part_items", height=min(PART_HEIGHT, 38 + 35 * max(len(items), 1)))
+        picked = st.selectbox("Part", parts, index=parts.index(label) if label in parts else 0,
+                              key=f"{BREAKDOWN_KEY}_part_pick", label_visibility="collapsed")
+        items = (analytics.breakdown_items(b.name, tx, months, "largest") if picked == ALL_PARTS
+                 else analytics.part_items(b, picked, tx, cats, months))
+        popup_table(items, when)
+
+    st.session_state.pop(f"{BREAKDOWN_KEY}_part_pick", None)  # each click opens on the part clicked
+    st.dialog(b.name, width="large")(body)()
+
+
+def popup_table(items: pd.DataFrame, when: str, kind: bool = False) -> None:
+    """A popup's caption (the period, the count, the total) and its table."""
+    total = int(items["amount_cents"].sum())
+    st.caption(f"{when} · {transactions_count(items)} · {fmt_money(total)}")
+    items_dataframe(items, key=f"{BREAKDOWN_KEY}_part_items", height=min(PART_HEIGHT, 38 + 35 * max(len(items), 1)),
+                    kind=kind)
+
+
+TILE_BREAKDOWN = {"income": "Income by source", "housing": "Rent & utilities", "spending": "Spending by category"}
+KIND_NAMES = {"income": "Income", "housing": "Rent & utilities", "spending": "Spending", "investing": "Invested"}
+
+
+def show_tile(key: str, label: str, tx: pd.DataFrame, cats, months: list[str], when: str) -> None:
+    """A click on an Overview tile's number (the user's call 2026-12-14): a popup of where it comes
+    from. Income, Rent & utilities and Spending open their breakdown's popup on All; Invested and Net
+    list their transactions (Net's with a Type column, money in positive and out negative)."""
+    if key in TILE_BREAKDOWN:
+        show_part(analytics.breakdown(TILE_BREAKDOWN[key], tx, cats, months), ALL_PARTS, tx, cats, months, when)
+        return
+    items = analytics.tile_items(key, tx, months)
+    st.dialog(label, width="large")(lambda: popup_table(items, when, kind=key == "net"))()
+
+
+def show_gains(label: str, accounts, snapshots, flows: pd.DataFrame, start: date, end: date, when: str) -> None:
+    """A click on Investment gains: the value at each end of the period, the deposits in between,
+    and the market (the gain) that's left, then each deposit."""
+    p = balances.portfolio(accounts, snapshots, flows, "All", between=(start, end))
+
+    def body() -> None:
+        if p is None:
+            st.caption("No investment value in this period yet.")
+            return
+        st.caption(when)
+        st.dataframe(
+            pd.DataFrame({
+                "": [f"Value on {fmt_day(p.start)}", "Deposits", "Market (the gain)", f"Value on {fmt_day(p.end)}"],
+                "Amount": [fmt_money(p.start_cents), fmt_signed(p.added_cents), fmt_signed(p.market_cents),
+                           fmt_money(p.value_cents)],
+            }),
+            hide_index=True, width="stretch", column_config=money_columns("Amount"),
+        )
+        days = pd.to_datetime(flows["date"]).dt.date
+        moved = flows[(days > p.start) & (days <= p.end)].sort_values("date", ascending=False)
+        if not moved.empty:
+            names = {a["id"]: a["name"] for a in accounts}
+            st.subheader("Deposits", anchor=False)
+            st.dataframe(
+                pd.DataFrame({
+                    "Date": pd.to_datetime(moved["date"]).dt.date,
+                    "Account": [names.get(i, "—") if pd.notna(i) else "—" for i in moved["account_id"]],
+                    "Amount": moved["cents"] / 100,
+                }),
+                hide_index=True, width="stretch",
+                column_config={
+                    "Date": st.column_config.DateColumn("Date", format="MMM D, YYYY"),
+                    "Amount": st.column_config.NumberColumn("Amount", format="dollar"),
+                },
+            )
 
     st.dialog(label, width="large")(body)()
+
+
+def tile_grid(tiles: list[tuple[str, str, str]]) -> str | None:
+    """The Overview's tiles, each (key, label, kpi_tile html), with an invisible button over each
+    (theme.css: st-key-kpi_open_*) so a click anywhere on a tile opens its popup. Returns the key of
+    the tile clicked this run, if any."""
+    opened = None
+    wrap = st.container(key="kpi_wrap")
+    grid = wrap.container(key="kpi_tiles")
+    for key, label, tile in tiles:
+        cell = grid.container(key=f"kpi_tile_{key}")
+        cell.markdown(tile, unsafe_allow_html=True)
+        if cell.button(f"Show where {label} comes from", key=f"kpi_open_{key}"):
+            opened = key
+    return opened
 
 
 def clicked_part(event, rows: pd.DataFrame) -> str | None:
@@ -498,22 +586,28 @@ if period != "Month":
     st.caption(f"{span(list(window.index))}{note}.")
 
 period_end = pd.Period(window.index[-1], freq="M").end_time.date()
+tx = analytics.classified(df, cats)
+window_months = list(window.index)
+when = month_label(end) if period == "Month" else span(window_months)
+period_start = (pd.Period(window.index[0], freq="M") - 1).end_time.date()
 tiles = []
 for label, key in TILES:
     average = f"{fmt_money(round(int(sums[key]) / active_months))} a month" if period != "Month" else None
-    tiles.append(theme.kpi_tile(label, fmt_money(int(sums[key])), theme.current().series[key], note=average))
+    tiles.append((key, label, theme.kpi_tile(label, fmt_money(int(sums[key])), theme.current().series[key],
+                                             note=average)))
     if key == "investing":
-        period_start = (pd.Period(window.index[0], freq="M") - 1).end_time.date()
-        tiles.append(investment_gains_tile(accounts, snapshots, flows, period_start, period_end))
-st.markdown(theme.kpi_row(tiles), unsafe_allow_html=True)
+        tiles.append(("gains", "Investment gains",
+                      investment_gains_tile(accounts, snapshots, flows, period_start, period_end)))
+opened = tile_grid(tiles)
+if opened == "gains":
+    show_gains("Investment gains", accounts, snapshots, flows, period_start, period_end, when)
+elif opened is not None:
+    show_tile(opened, dict((k, l) for l, k in TILES)[opened], tx, cats, window_months, when)
 in_window = int(waiting["date"].dt.strftime("%Y-%m").isin(list(window.index)).sum()) if not waiting.empty else 0
 if in_window:
     st.caption(f"Includes {in_window} pending transaction{'s' if in_window != 1 else ''}, counted on the day "
                "Plaid saw them until the bank posts them.")
 
-tx = analytics.classified(df, cats)
-window_months = list(window.index)
-when = month_label(end) if period == "Month" else span(window_months)
 kpis = analytics.window_kpis(tx, cats, totals, window_months)
 biggest_swatch = (
     slot_style(analytics.category_slots(cats, tx)[kpis.biggest_category])[0] if kpis.biggest_category else None
