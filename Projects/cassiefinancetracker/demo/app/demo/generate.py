@@ -9,7 +9,8 @@ Three accounts, Dec 2025 to Nov 2026 (END), shaped like real "Comma Delimited" d
   credit    the Active Cash Visa: about $1,000 a month of subscriptions and everyday spending, a
             few returns, and checking's payments ("PAYMENT - THANK YOU"). The card is new in the
             first month, so nothing is owed before it and its first payment is the month after.
-and demo_balances.csv, the values the app stores for net worth:
+and demo_balances.csv, the values the app stores for net worth (and demo_holdings, what Edward Jones
+holds on END, in code: real funds, made-up amounts and prices):
   each bank account's balance and the card's (what it owes, stored negative) on END: the opening
   balance below plus a year of transactions. Rolled back, neither bank account ever dips below
   zero and the card never owes less than nothing. And the Edward Jones investment account's value
@@ -499,6 +500,47 @@ def edward_jones_values(savings: list[Txn], months: list[tuple[int, int]], seed:
             out.append((d, value + round((moved - walk[n]) * k / n) + walk[k] + deposited))
         value += moved + put_in
         assert out[-1] == (days[-1], value)
+    return out
+
+
+# What Edward Jones holds in the demo (plaid_demo serves it as Plaid's holdings): real, well-known
+# funds (the user's choice, 2026-12-13), with made-up shares of the value and made-up prices, so the
+# parts add up to the demo's value, not to anything the funds really cost. (security id, ticker, name,
+# Plaid's type, share of the value, made-up price, cost basis as a share of the position's value)
+DEMO_HOLDINGS = (
+    ("demo-sec-vti", "VTI", "Vanguard Total Stock Market ETF", "etf", 0.38, 290.00, 0.82),
+    ("demo-sec-agthx", "AGTHX", "American Funds Growth Fund of America", "mutual fund", 0.22, 74.00, 0.88),
+    ("demo-sec-vxus", "VXUS", "Vanguard Total International Stock ETF", "etf", 0.15, 66.00, 0.93),
+    ("demo-sec-bnd", "BND", "Vanguard Total Bond Market ETF", "etf", 0.14, 73.00, 1.02),
+    ("demo-sec-aapl", "AAPL", "Apple Inc.", "equity", 0.07, 230.00, 0.75),
+)
+DEMO_CASH = ("demo-sec-cash", "CUR:USD", "U S Dollar", "cash")  # the rest, so the parts add up to the cent
+
+
+@dataclass(frozen=True)
+class Holding:
+    security_id: str
+    ticker: str
+    name: str
+    type: str
+    quantity: float
+    price: float
+    value_cents: int
+    cost_basis_cents: int | None
+
+
+def demo_holdings(value_cents: int) -> list[Holding]:
+    """Edward Jones's holdings when it's worth `value_cents`: each fund its share of the value (whole
+    cents), a quantity of value / price to 4 places, and cash for what's left, so the values add up
+    to `value_cents` exactly. Cash has no cost basis."""
+    out = []
+    for security_id, ticker, name, kind, share, price, basis in DEMO_HOLDINGS:
+        cents = round(value_cents * share)
+        out.append(Holding(security_id, ticker, name, kind, round(cents / 100 / price, 4), price, cents,
+                           round(cents * basis)))
+    rest = value_cents - sum(h.value_cents for h in out)
+    security_id, ticker, name, kind = DEMO_CASH
+    out.append(Holding(security_id, ticker, name, kind, rest / 100, 1.0, rest, None))
     return out
 
 

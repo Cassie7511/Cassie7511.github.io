@@ -123,14 +123,24 @@ CREATE TABLE IF NOT EXISTS investment_deposits (   -- money into or out of an in
     name       TEXT
 );
 
--- Reserved for the Edward Jones statement import; created now so nothing is rebuilt later.
+-- What an investment account held on a day: one row per security, a snapshot per day (each sync's
+-- from Plaid's /investments/holdings/get; plaid_sync.sync_investments). The first six columns are
+-- the first schema's; the rest came with holdings from Plaid (2026-12-13), so an older database gains
+-- them nullable (init_schema), and replace_holdings always fills security_key and source. The unique
+-- key (account_id, as_of, security_key) is an index init_schema makes, after those columns exist.
 CREATE TABLE IF NOT EXISTS holdings (
     account_id  INTEGER NOT NULL REFERENCES accounts(id),
-    as_of       TEXT NOT NULL,
-    symbol      TEXT,
+    as_of       TEXT NOT NULL,              -- ISO day of the snapshot
+    symbol      TEXT,                       -- ticker; NULL when Plaid has none
     name        TEXT,
     qty         REAL,
-    value_cents INTEGER
+    value_cents INTEGER,
+    security_key     TEXT,                  -- Plaid's security_id
+    security_type    TEXT,                  -- Plaid's type: equity, etf, mutual fund, cash, ...
+    price            REAL,                  -- per unit, in dollars (fractions of a cent are real here)
+    price_as_of      TEXT,                  -- the day the institution priced it, when Plaid says
+    cost_basis_cents INTEGER,               -- NULL when unknown
+    source           TEXT                   -- 'plaid' (and later 'statement')
 );
 """
 
@@ -199,6 +209,10 @@ def init_schema(conn: sqlite3.Connection) -> None:
         },
         "rules": {"direction": "TEXT NOT NULL DEFAULT 'any' CHECK (direction IN ('any','in','out'))"},
         "plaid_items": {"deposits_through": "TEXT"},
+        "holdings": {
+            "security_key": "TEXT", "security_type": "TEXT", "price": "REAL", "price_as_of": "TEXT",
+            "cost_basis_cents": "INTEGER", "source": "TEXT",
+        },
     }
     with conn:
         for table, new_columns in added.items():
@@ -206,6 +220,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
             for name, decl in new_columns.items():
                 if name not in columns:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS holdings_key ON holdings(account_id, as_of, security_key)")
 
 
 def add_account(
@@ -421,6 +436,55 @@ def delete_balance(conn: sqlite3.Connection, account_id: int, as_of: date | str)
     with conn:
         cur = conn.execute("DELETE FROM balances WHERE account_id = ? AND as_of = ?", (account_id, _iso_day(as_of)))
     return cur.rowcount
+
+
+HOLDING_COLUMNS = (
+    "account_id", "as_of", "security_key", "symbol", "name", "security_type", "qty", "price", "price_as_of",
+    "value_cents", "cost_basis_cents", "source",
+)
+HOLDING_SOURCES = ("plaid",)
+
+
+def replace_holdings(conn: sqlite3.Connection, account_id: int, as_of: date | str, source: str,
+                     rows: list[dict]) -> int:
+    """One account's holdings on one day, from one source: that day's rows from that source are
+    deleted, then `rows` (dicts with HOLDING_COLUMNS' keys; account_id, as_of and source are taken
+    from the arguments) are inserted. Doesn't commit: the caller's transaction holds it, as
+    sync_investments' does. Returns how many were inserted."""
+    if source not in HOLDING_SOURCES:
+        raise ValueError(f'"{source}" is not a holdings source. Use one of: {", ".join(HOLDING_SOURCES)}.')
+    if any(not row.get("security_key") for row in rows):
+        raise ValueError("Every holding needs a security_key.")
+    day = _iso_day(as_of)
+    conn.execute("DELETE FROM holdings WHERE account_id = ? AND as_of = ? AND source = ?", (account_id, day, source))
+    conn.executemany(
+        f"INSERT INTO holdings ({', '.join(HOLDING_COLUMNS)}) VALUES ({', '.join('?' * len(HOLDING_COLUMNS))})",
+        [(account_id, day, row["security_key"], *(row.get(c) for c in HOLDING_COLUMNS[3:11]), source)
+         for row in rows],
+    )
+    return len(rows)
+
+
+def latest_holdings(conn: sqlite3.Connection, account_ids: list[int] | None = None) -> pd.DataFrame:
+    """Each account's newest snapshot of holdings (HOLDING_COLUMNS), largest value first: every
+    account's, or only `account_ids`' (an empty list gives none). value_cents is int64 (a row without
+    one counts as 0); cost_basis_cents stays NaN where unknown."""
+    where, params = "", ()
+    if account_ids is not None:
+        if not account_ids:
+            return pd.DataFrame(columns=list(HOLDING_COLUMNS))
+        where, params = f"AND h.account_id IN ({', '.join('?' * len(account_ids))})", tuple(account_ids)
+    rows = conn.execute(
+        f"SELECT {', '.join('h.' + c for c in HOLDING_COLUMNS)} FROM holdings h"
+        " JOIN (SELECT account_id, MAX(as_of) AS as_of FROM holdings GROUP BY account_id) newest"
+        " ON newest.account_id = h.account_id AND newest.as_of = h.as_of"
+        f" WHERE 1 = 1 {where} ORDER BY h.value_cents DESC, h.account_id, h.security_key",
+        params,
+    ).fetchall()
+    df = pd.DataFrame([tuple(r) for r in rows], columns=list(HOLDING_COLUMNS))
+    df["value_cents"] = df["value_cents"].fillna(0).astype("int64")
+    df["cost_basis_cents"] = pd.to_numeric(df["cost_basis_cents"]).astype("Int64")
+    return df
 
 
 def get_meta(conn: sqlite3.Connection, key: str) -> str | None:

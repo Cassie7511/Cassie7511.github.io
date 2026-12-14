@@ -22,6 +22,9 @@ other database the app acts as if Plaid isn't set up. Nothing here touches the n
   latest value in demo_balances.csv on or before `as_of` (END unless given), but only while
   `seeding`, as tests/seed.py builds the demo database. Otherwise every `current` is None, so a
   sync in the running demo stores nothing new and writes no balance; only "last synced" moves.
+- /investments/holdings/get: what Edward Jones holds (demo.generate.demo_holdings: real funds,
+  made-up amounts and prices, adding up to its value on `as_of`), with their securities, also only
+  while `seeding`. Otherwise no holdings, so the running demo's sync keeps the seeded snapshot.
 - Connecting (Link, the public token exchange, Sandbox tokens) and removing a connection raise
   PlaidError("DEMO"): the demo's banks are made up, and Connect with Plaid says so instead of
   offering Start (the Accounts page has no Disconnect and delete in the demo).
@@ -37,7 +40,7 @@ from datetime import date
 from functools import cached_property
 from pathlib import Path
 
-from demo.generate import ACCOUNTS, BALANCES, DEMO_DIR, END, app_name, read_balances
+from demo.generate import ACCOUNTS, BALANCES, DEMO_DIR, END, app_name, demo_holdings, read_balances
 from money import balances, db
 from money.import_wf import ParsedRow, parse_wf_csv
 from money.plaid_client import Env, Plaid, PlaidError
@@ -193,7 +196,38 @@ class DemoPlaid(Plaid):
         }
 
     def investments_holdings(self, access_token: str) -> dict:
-        return {"accounts": self._accounts(access_token), "holdings": [], "securities": [], "request_id": "demo"}
+        accounts = self._accounts(access_token)  # an unknown token raises, as every call here does
+        holdings, securities = [], {}
+        for name, mask, kind, _, _ in _item_accounts(access_token) if self.seeding else ():
+            known = [cents for day, cents in self._values.get(app_name(name, mask), []) if day <= self.as_of]
+            if kind != "investment" or not known:
+                continue
+            for h in demo_holdings(known[-1]):
+                holdings.append({
+                    "account_id": _account_id(mask),
+                    "security_id": h.security_id,
+                    "quantity": h.quantity,
+                    "institution_price": h.price,
+                    "institution_price_as_of": self.as_of,
+                    "institution_price_datetime": None,
+                    "institution_value": h.value_cents / 100,
+                    "cost_basis": None if h.cost_basis_cents is None else h.cost_basis_cents / 100,
+                    "iso_currency_code": "USD",
+                    "unofficial_currency_code": None,
+                    "vested_quantity": None,
+                    "vested_value": None,
+                    "tax_lots": [],
+                })
+                securities[h.security_id] = {
+                    "security_id": h.security_id, "isin": None, "cusip": None, "sedol": None,
+                    "institution_security_id": None, "institution_id": None, "proxy_security_id": None,
+                    "name": h.name, "ticker_symbol": h.ticker, "is_cash_equivalent": h.type == "cash",
+                    "type": h.type, "close_price": None, "close_price_as_of": None, "iso_currency_code": "USD",
+                    "unofficial_currency_code": None, "market_identifier_code": None, "sector": None,
+                    "industry": None, "cfi_code": None, "figi": None, "option_contract": None, "fixed_income": None,
+                }
+        return {"accounts": accounts, "holdings": holdings, "securities": list(securities.values()),
+                "request_id": "demo"}
 
     def investments_transactions(self, access_token: str, start: date, end: date, offset: int = 0,
                                  count: int = 500, async_update: bool = False) -> dict:

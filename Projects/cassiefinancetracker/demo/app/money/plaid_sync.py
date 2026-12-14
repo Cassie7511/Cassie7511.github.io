@@ -23,7 +23,10 @@
 - CSV rows are only ever ones imported before the app went Plaid-only (2026-12-03): nothing adds
   a CSV row to an account after it's linked, so the cutover is settled when the link is made.
 - An investments Item (Edward Jones) brings no transactions: its sync (`sync_investments`) stores
-  each linked account's value today from /investments/holdings/get.
+  each linked account's value today from /investments/holdings/get, and what it holds (the same
+  response's holdings joined to its securities) as today's snapshot in `holdings`. A bank login's
+  investment account (an IRA) gets its value from the bank sync and no holdings: asking a bank
+  login for them would start Plaid's Investments holdings subscription on it.
 - Deposits (`sync_deposits`): after an Item's own sync, one that links an investment account reads
   /investments/transactions/get, two years back the first time (`deposits_through` NULL), else from
   30 days before the day the last fetch reached, and stores the cash moved into or out of those
@@ -151,7 +154,8 @@ class SyncResult:
     Plaid's, the error's class name). `history_pending`: Plaid hasn't finished fetching the Item's
     history yet, so more of it comes on a later sync. `deposits`: deposit rows written this time
     (sync_deposits), those fetched again included; `deposits_error`: Plaid's error code (or another
-    error's class name) when they couldn't be synced, though the Item itself synced."""
+    error's class name) when they couldn't be synced, though the Item itself synced. `holdings`:
+    holdings rows written (an investments Item's snapshot of what its accounts hold)."""
 
     institution: str
     added: int
@@ -162,6 +166,7 @@ class SyncResult:
     history_pending: bool = False
     deposits: int = 0
     deposits_error: str | None = None
+    holdings: int = 0
 
 
 HISTORY_DONE = "HISTORICAL_UPDATE_COMPLETE"  # /transactions/sync's transactions_update_status, all history in
@@ -342,22 +347,60 @@ def sync_transactions(conn: sqlite3.Connection, plaid: Plaid, item: Item, today:
 # --- Investments, and syncing every Item -------------------------------------------------------
 
 
+UNKNOWN_SECURITY = "Unknown security"  # a holding whose security has no name or ticker (or isn't listed)
+
+
+def _holding_rows(response: dict, links: dict[str, Link]) -> dict[int, list[dict]]:
+    """/investments/holdings/get's holdings of linked accounts, joined to the same response's
+    securities by security_id: app account id → rows for db.replace_holdings. Money to cents goes
+    through `cents` (no float rounding); a missing cost basis stays None. A holding in another
+    currency (Plaid's iso code other than USD, or only an unofficial one, as crypto has) is skipped:
+    the app adds up dollars only."""
+    securities = {s["security_id"]: s for s in response.get("securities") or []}
+    by_account: dict[int, list[dict]] = {}
+    for h in response.get("holdings") or []:
+        link = links.get(h["account_id"])
+        if link is None or (h.get("iso_currency_code") or "") != "USD":
+            continue
+        security = securities.get(h["security_id"], {})
+        symbol = security.get("ticker_symbol") or None
+        price_as_of = h.get("institution_price_as_of")
+        value = h.get("institution_value")
+        by_account.setdefault(link.account_id, []).append({
+            "security_key": h["security_id"],
+            "symbol": symbol,
+            "name": security.get("name") or symbol or UNKNOWN_SECURITY,
+            "security_type": security.get("type") or None,
+            "qty": h.get("quantity"),
+            "price": h.get("institution_price"),
+            "price_as_of": price_as_of.isoformat() if isinstance(price_as_of, date) else price_as_of,
+            "value_cents": None if value is None else cents(value),
+            "cost_basis_cents": None if h.get("cost_basis") is None else cents(h["cost_basis"]),
+        })
+    return by_account
+
+
 def sync_investments(conn: sqlite3.Connection, plaid: Plaid, item: Item, today: date, now: datetime) -> SyncResult:
     """Today's value of each linked investment account (Edward Jones), from /investments/holdings/get:
-    Plaid's `current`, stored as it is. Raises PlaidError, having written nothing, when Plaid can't
-    be read; recording that is the caller's."""
-    holdings = plaid.investments_holdings(item.access_token)  # nothing is written until it's in
+    Plaid's `current`, stored as it is; and what each holds, as today's snapshot (a second sync on
+    the same day replaces it). An account the response lists no holdings for keeps its last
+    snapshot. Raises PlaidError, having written nothing, when Plaid can't be read; recording that
+    is the caller's."""
+    response = plaid.investments_holdings(item.access_token)  # nothing is written until it's in
     links = {link.plaid_account_id: link for link in list_links(conn, item.item_id)}
-    written = 0
+    holding_rows = _holding_rows(response, links)
+    written = held = 0
     with conn:  # db.set_balance commits inside, which is safe: a value for the day just replaces it
-        for link, value in _current_values(holdings["accounts"], links):
+        for link, value in _current_values(response["accounts"], links):
             db.set_balance(conn, link.account_id, today, value)
             written += 1
+        for account_id, rows in holding_rows.items():
+            held += db.replace_holdings(conn, account_id, today, "plaid", rows)
         conn.execute(
             "UPDATE plaid_items SET last_synced = ?, last_error = NULL WHERE item_id = ?",
             (now.isoformat(timespec="seconds"), item.item_id),
         )
-    return SyncResult(item.institution, 0, 0, 0, written)
+    return SyncResult(item.institution, 0, 0, 0, written, holdings=held)
 
 
 # An investment transaction is money moved into or out of the account when its (type, subtype) is
