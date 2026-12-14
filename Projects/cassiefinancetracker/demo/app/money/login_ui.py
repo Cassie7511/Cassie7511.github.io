@@ -54,16 +54,12 @@ def _signed_in() -> None:
 
 
 def _create() -> None:
+    """Username and one password: no Confirm password (the user's call 2026-12-14)."""
     with st.form("create-login", border=False):
         user = st.text_input("Username", key="login-new-user", autocomplete="username")
         password = st.text_input("Password", type="password", key="login-new", autocomplete="new-password")
-        confirm = st.text_input("Confirm password", type="password", key="login-confirm",
-                                autocomplete="new-password")
         submitted = st.form_submit_button("Create login", key="login-set", width="stretch")
     if not submitted:
-        return
-    if password != confirm:
-        _error("The passwords don't match.")
         return
     try:
         auth.set_login(user, password)
