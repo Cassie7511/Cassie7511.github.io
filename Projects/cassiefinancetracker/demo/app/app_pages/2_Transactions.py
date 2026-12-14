@@ -1,0 +1,168 @@
+"""Transactions: filter, fix a category or the Transfer flag, save, and optionally remember a
+category as a rule for every transaction like it."""
+
+import hashlib
+import sqlite3
+from contextlib import closing
+
+import streamlit as st
+
+from money import db, rules, theme
+from money.categories import UNCATEGORIZED, Categories, load_categories
+from money.rules import Rule
+from money.totals import fmt_money, month_label
+from money.views import Filters, diff_edits, editor_frame, filter_transactions
+
+EMPTY = "No transactions yet. Connect your bank with Plaid on the Accounts page."
+FLASH = "transactions_flash"
+OFFERS = "remember_offers"  # categories just saved, offered as rules
+DIRECTIONS = {"Money out": "out", "Money in": "in", "Both": "any"}
+
+
+def month_option(month: str | None) -> str:
+    return "All months" if month is None else month_label(month)
+
+
+def remember_offers(conn: sqlite3.Connection, cats: Categories) -> None:
+    offers = st.session_state.get(OFFERS) or []
+    if not offers:
+        return
+    # A remembered rule changes every matching row, hidden accounts' too, so the count takes them all.
+    everything = db.load_transactions(conn, include_hidden=True)
+    st.subheader("Apply to similar transactions?")
+    for offer in list(offers):
+        oid = offer["id"]
+        with st.container(border=True, key=f"card-remember-{oid}"):
+            st.markdown(
+                f"You set **{offer['category']}** on `{rules.suggest_pattern(offer['description'])}`"
+                f" ({fmt_money(offer['amount_cents'])}). Remember it for every match, past and future?"
+            )
+            left, right = st.columns([3, 2])
+            pattern = left.text_input(
+                "Description contains", value=rules.suggest_pattern(offer["description"]), key=f"remember-pattern-{oid}"
+            )
+            direction_label = right.radio(
+                "Applies to",
+                list(DIRECTIONS),
+                index=0 if offer["amount_cents"] < 0 else 1,
+                horizontal=True,
+                key=f"remember-dir-{oid}",
+            )
+            rule = Rule(pattern, offer["category"], direction=DIRECTIONS[direction_label])
+            matches = rules.count_matches(rule, everything) if pattern.strip() else 0
+            st.caption(f"Matches {matches} transaction{'s' if matches != 1 else ''}.")
+            save, skip, _ = st.columns([1, 1, 4])
+            if save.button("Remember", key=f"remember-save-{oid}", disabled=not pattern.strip()):
+                db.add_rule(conn, pattern, offer["category"], direction=rule.direction)
+                changed = rules.ensure_applied(conn, cats)
+                st.session_state[OFFERS] = [o for o in offers if o["id"] != oid]
+                theme.set_flash(
+                    FLASH, f"Remembered: “{pattern.strip().upper()}” → {offer['category']}. {changed} transactions updated."
+                )
+                st.rerun()
+            if skip.button("Not now", key=f"remember-skip-{oid}"):
+                st.session_state[OFFERS] = [o for o in offers if o["id"] != oid]
+                st.rerun()
+
+
+def rules_list(conn: sqlite3.Connection, cats: Categories) -> None:
+    saved = db.list_rules(conn)
+    with st.expander(f"Category rules ({len(saved)} remembered)"):
+        st.caption(
+            "Checked in order, first match wins: rules remembered here, then your own rules.local.yaml, "
+            "then the general rules.yaml, then Plaid's own category when Plaid is sure of it. "
+            "A category you set by hand always stays."
+        )
+        if not saved:
+            st.caption("Nothing remembered yet. Set a category above, save, and choose Remember.")
+        directions = {v: k for k, v in DIRECTIONS.items()}
+        for r in saved:
+            info, action = st.columns([6, 1], vertical_alignment="center")
+            info.markdown(f"`{r['pattern']}` → **{r['category']}** · {directions.get(r['direction'], 'Both')}")
+            if action.button("Delete", key=f"rule-delete-{r['id']}"):
+                db.delete_rule(conn, r["id"])
+                changed = rules.ensure_applied(conn, cats)
+                theme.set_flash(FLASH, f"Deleted the rule for “{r['pattern']}”. {changed} transactions updated.")
+                st.rerun()
+
+
+st.title("Transactions")
+theme.show_flash(FLASH)
+
+with closing(db.connect()) as conn:
+    cats = load_categories()
+    problem = rules.ensure_applied_or_error(conn, cats)
+    if problem:
+        theme.callout(problem, "error")
+    df = db.load_transactions(conn, include_hidden=False)  # the accounts the user hid are left out
+    if df.empty:
+        theme.callout(EMPTY)
+        st.page_link("app_pages/0_Accounts.py", label="Open Accounts", icon=":material/account_balance:")
+        st.stop()
+
+    remember_offers(conn, cats)
+    months = sorted(df["date"].dt.strftime("%Y-%m").unique(), reverse=True)
+
+    c_month, c_accounts, c_categories, c_search, c_toggle = st.columns(
+        [1.5, 1.5, 1.5, 1.8, 1.4], vertical_alignment="bottom"
+    )
+    filters = Filters(
+        month=c_month.selectbox("Month", [None, *months], index=1, format_func=month_option, key="tx_month"),
+        accounts=c_accounts.multiselect("Accounts", sorted(df["account"].unique()), key="tx_accounts"),
+        categories=c_categories.multiselect("Categories", [*cats.names, UNCATEGORIZED], key="tx_categories"),
+        search=c_search.text_input("Search", placeholder="Search descriptions", key="tx_search"),
+        show_transfers=c_toggle.toggle("Show transfers", value=True, key="tx_transfers"),
+    )
+
+    filtered = filter_transactions(df, filters)
+    st.caption(f"{len(filtered)} transactions. Save before changing filters.")
+    if filtered.empty:
+        theme.callout("No transactions match these filters.")
+    else:
+        before = editor_frame(filtered)
+        editor_key = "tx_editor-" + hashlib.sha1(repr(filters).encode("utf-8")).hexdigest()[:10]
+        after = st.data_editor(
+            before,
+            key=editor_key,
+            hide_index=True,
+            num_rows="fixed",
+            width="stretch",
+            disabled=["date", "account", "merchant", "description", "amount"],
+            column_config={
+                "date": st.column_config.DateColumn("Date", format="MMM D, YYYY"),
+                "account": st.column_config.TextColumn("Account"),
+                "merchant": st.column_config.TextColumn("Merchant", width="medium"),
+                "description": st.column_config.TextColumn("Description", width="medium"),
+                "amount": st.column_config.NumberColumn("Amount", format="dollar"),
+                "category": st.column_config.SelectboxColumn("Category", options=list(cats.names)),
+                "is_transfer": st.column_config.CheckboxColumn("Transfer"),
+            },
+        )
+
+        if st.button("Save changes", type="primary", key="tx_save"):
+            category_changes, transfer_changes = diff_edits(before, after)
+            for txn, category in category_changes.items():
+                db.set_category(conn, txn, category)
+            for txn, is_transfer in transfer_changes.items():
+                db.set_transfer(conn, txn, is_transfer)
+            n = len(category_changes) + len(transfer_changes)
+            if n == 0:
+                theme.callout("Nothing to save.")
+            else:
+                by_id = filtered.set_index("id")
+                new_offers = [
+                    {
+                        "id": txn,
+                        "description": by_id.at[txn, "raw_description"],
+                        "amount_cents": int(by_id.at[txn, "amount_cents"]),
+                        "category": category,
+                    }
+                    for txn, category in category_changes.items()
+                    if category is not None
+                ]
+                kept = [o for o in st.session_state.get(OFFERS) or [] if o["id"] not in category_changes]
+                st.session_state[OFFERS] = kept + new_offers
+                theme.set_flash(FLASH, f"Saved {n} change{'s' if n != 1 else ''}.")
+                st.rerun()
+
+    rules_list(conn, cats)

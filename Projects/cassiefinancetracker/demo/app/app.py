@@ -1,0 +1,48 @@
+"""Money dashboard. Run with: streamlit run app.py"""
+
+from contextlib import closing
+from pathlib import Path
+
+import streamlit as st
+
+from money import db, plaid_demo, plaid_ui, theme, workspace
+
+ICON = Path(__file__).parent / "assets" / "icon.png"  # the Night Sakura keycap with 夜 (night)
+
+# On a wide window theme.CSS makes the sidebar an icon rail that opens on hover, whatever state
+# Streamlit gives it, and hides its collapse and expand buttons. "auto" keeps Streamlit's own sidebar
+# closed on a narrow window, rather than opening it over the page on every load.
+st.set_page_config(page_title="Money", page_icon=str(ICON), layout="wide", initial_sidebar_state="auto")
+# Which of data/'s databases this run uses (My real banks or Practice), before anything opens one.
+# None with MONEY_DB set: that file is the database.
+current_workspace = workspace.activate()
+
+# The page the app opens on: Accounts while this workspace's database has no accounts (a new user
+# starts by connecting a bank there), else the Overview. Decided on a browser session's first run
+# and kept, so the rerun after connecting a bank doesn't move the page.
+if "default_page" not in st.session_state:
+    with closing(db.connect()) as conn:
+        st.session_state["default_page"] = "overview" if db.list_accounts(conn) else "accounts"
+first_page = st.session_state["default_page"]
+
+# Every page has an icon: the resting sidebar shows nothing else.
+pages = {
+    "Dashboard": [
+        st.Page("app_pages/1_Overview.py", title="Overview", icon=":material/dashboard:",
+                default=first_page == "overview"),
+        st.Page("app_pages/2_Transactions.py", title="Transactions", icon=":material/receipt_long:"),
+    ],
+    "Data": [st.Page("app_pages/0_Accounts.py", title="Accounts", icon=":material/account_balance:",
+                     default=first_page == "accounts")],
+}
+page = st.navigation(pages)  # draws the sidebar, so it's there while Plaid syncs
+# Before the sync: until the CSS is in, the sidebar shows unstyled at full width. It draws in the
+# look picked with the light/dark toggle it adds at the sidebar's bottom left (stored in the database).
+with closing(db.connect()) as conn:
+    theme.apply_theme(conn)
+if plaid_demo.running():  # money demo: Demo Data above everything else on every page
+    st.markdown(theme.mode_banner_html("demo"), unsafe_allow_html=True)
+elif current_workspace == "practice":  # the same place in the Practice workspace: Plaid's test bank
+    st.markdown(theme.mode_banner_html("practice"), unsafe_allow_html=True)
+plaid_ui.launch_sync()  # once per browser session; its notes sit above the page
+page.run()

@@ -1,0 +1,720 @@
+"""Night Sakura for Streamlit and plotly: palettes, plotly templates, injected CSS, tiles, callouts.
+
+Two looks, dark and light, with the same keys and the same role for each (the user's request,
+2026-12-09: a light theme made the way the VS Code light theme was). The dark colors come from
+night-sakura/palette.js (its `site` and `soft` objects), which copies the portfolio site's
+style.css; the light ones from night-sakura/palette-light.js, where each pastel becomes a deeper
+version of its hue so text stays readable on the warm paper background. Change a color there
+first, then here.
+
+The look in use is chosen with the toggle at the bottom of the sidebar and stored in the database
+(meta "theme"). Streamlit has no API to set its theme, but it sends its [theme] config with every
+rerun and the browser applies it whenever it changes, so apply_theme sets those options and reruns.
+Code that draws reads `current()`; the module-level PALETTE, SERIES, CSS... are the dark look's,
+the startup default that .streamlit/config.toml holds.
+"""
+
+from __future__ import annotations
+
+import html
+import time
+from collections.abc import Sequence
+from contextlib import closing
+from dataclasses import dataclass
+from string import Template
+from typing import Any, Literal
+
+import plotly.graph_objects as go
+import plotly.io as pio
+import streamlit as st
+from streamlit import config as st_config
+from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+from money.account_colors import ACCOUNT_COLORS
+
+Mode = Literal["dark", "light"]
+MODES: tuple[Mode, ...] = ("dark", "light")
+
+DARK_PALETTE: dict[str, str] = {
+    "bg": "#0d0d0f",
+    "surface": "#17171a",
+    "border": "#2a2a2f",
+    "text": "#c9c9cf",
+    "muted": "#8a8a92",
+    "white": "#ffffff",
+    "pink": "#f6b3c5",
+    "pinkDim": "#d98ba1",
+    "lavender": "#c3a9ec",
+    "sage": "#b6cfa6",
+    "peach": "#f3c7a5",
+    "mint": "#a8d8c0",
+    "butter": "#e8d3a0",
+    "amber": "#e6b673",
+    "red": "#f05a64",
+    # Dashboard-only, not in palette.js: a pastel sky blue for Rent & utilities, the user's choice
+    # (2026-11-29) and the theme's one blue. Near the pink's lightness and softness, so it sits with
+    # the pastels. Plotly's and Streamlit's default blues stay out.
+    "sky": "#a3c4f3",
+    # Dashboard-only too: investment accounts' colour, the user's choice (2026-12-01). Deeper than
+    # lavender (checking's colour), so the two tell apart, and still a violet, not a blue.
+    "violet": "#a78bdb",
+}
+
+# The light look: night-sakura/palette-light.js's colors under the dark keys' roles. Headings and
+# links stay cherry blossom, buttons stay lavender (the VS Code light theme's deep violet), income
+# sage, and so on; "white", the brightest text on dark, is the near-black there.
+LIGHT_PALETTE: dict[str, str] = {
+    # Cream (the user's choice 2026-12-10), warmer than the VS Code light theme's paper (#faf8f5);
+    # the cards are still one step darker than the page, as that theme's chrome (the user's choice).
+    "bg": "#fcf7ea",
+    "surface": "#f5eedc",
+    "border": "#e6dcc4",
+    "text": "#2b2b30",
+    "muted": "#6b6b73",
+    "white": "#141417",
+    # palette-light.js's #c2416b is 4.3:1 on the cards; account names need 4.5, so a touch deeper, same hue.
+    "pink": "#ba3d66",
+    "pinkDim": "#a8506a",
+    "lavender": "#7348b8",  # deep.violet
+    "sage": "#46733a",
+    "peach": "#a9532a",  # deep.apricot
+    "mint": "#2a7059",
+    # palette-light.js's ochre (#86620f) is all but amber's twin in the colour menu; a yellower one, as
+    # butter is beside amber in the dark look.
+    "butter": "#756c12",
+    "amber": "#8f6200",
+    "red": "#c62f3d",
+    # Dashboard-only, as in the dark look: a deeper sky blue, the same hue (the user's choice,
+    # 2026-12-09: Rent & utilities and savings stay blue), and a violet deeper than lavender.
+    "sky": "#3a6aa6",
+    "violet": "#5a3a9a",
+}
+PALETTES: dict[Mode, dict[str, str]] = {"dark": DARK_PALETTE, "light": LIGHT_PALETTE}
+PALETTE = DARK_PALETTE  # the startup default; code that draws reads current().palette
+_p = PALETTE
+
+# Account colours: each account's name under the net worth and on its Accounts card is drawn in the colour the user chose for
+# it from ACCOUNT_COLORS (the Accounts page's menu; in money/account_colors.py so db can check a name
+# without the theme), or else in its type's default (the user's choices, 2026-12-01). Every one reads
+# on the surface (a test checks).
+ACCOUNT_COLOR_LABELS: dict[str, str] = {
+    "lavender": "Lavender", "violet": "Violet", "pink": "Pink", "pinkDim": "Dusty pink", "red": "Red",
+    "peach": "Peach", "amber": "Amber", "butter": "Butter", "sage": "Sage", "mint": "Mint", "sky": "Sky blue",
+}
+DEFAULT_ACCOUNT_COLOR: dict[str, str] = {
+    "checking": "lavender", "savings": "sky", "credit": "sage", "investment": "violet",
+}
+
+
+def account_color_name(account_type: str, chosen: str | None) -> str | None:
+    """The name of the colour an account wears: `chosen` (its accounts.color) when that's in the menu,
+    else its type's default, so a name since dropped from the menu, or a typo, falls back too. None
+    for an unknown type without a usable choice."""
+    return chosen if chosen in ACCOUNT_COLORS else DEFAULT_ACCOUNT_COLOR.get(account_type)
+
+
+def account_color(account_type: str, chosen: str | None) -> str:
+    """The hex an account wears (see account_color_name). An unknown type without a usable choice is
+    muted gray."""
+    name = account_color_name(account_type, chosen)
+    p = palette()
+    return p[name] if name else p["muted"]
+
+
+# Hidden from sight but still read out by a screen reader (display: none would silence it too).
+_VISUALLY_HIDDEN = "position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;"
+
+
+def account_color_css(account_id: int, current: str) -> str:
+    """The CSS for an account's card that wears its colour (the Accounts page draws it in a <style>):
+    the card's name (the h3 in its heading-<id> row) in `current` (an ACCOUNT_COLORS name), as under
+    the net worth, instead of the pink of every other heading; and the colour box, the card's
+    st.popover (key color-<id>), a small square filled with it. The box's menu's swatches (st.button,
+    key color-<id>-<name>) are squares in their own colours, the account's own carrying a check.
+    Streamlit puts a keyed widget's st-key-<key> class on its wrapper, so each rule reaches its own
+    widget and nothing else. The labels (the box's, and each swatch's colour name) are hidden but read
+    out; the tooltips show the names. A popover's menu opens in a portal outside .stApp, so the
+    swatches' rules start at the popover body. Default is left as Streamlit draws a button there."""
+    if current not in ACCOUNT_COLORS:
+        raise ValueError(f'"{current}" is not an account colour. Use one of: {", ".join(ACCOUNT_COLORS)}.')
+    _p = palette()
+    aid = int(account_id)
+    box = f'.stApp .st-key-color-{aid} [data-testid="stPopoverButton"]'
+    swatch = {name: f'[data-testid="stPopoverBody"] .st-key-color-{aid}-{name}' for name in ACCOUNT_COLORS}
+    buttons = ", ".join(f"{s} button" for s in swatch.values())
+    labels = ", ".join(f'{s} [data-testid="stMarkdownContainer"]' for s in swatch.values())
+    pointed = ", ".join(f"{s}:{state}" for s in (box, *(f"{s} button" for s in swatch.values()))
+                        for state in ("hover", "focus-visible"))
+    return "\n".join([
+        f".stApp .st-key-heading-{aid} h3 {{ color: {_p[current]}; }}",  # outranks CSS's `.stApp h3`
+        # Its ring (below) reaches 3px into the gap before the card's ⚙, which ends the row (CSS).
+        f"{box} {{ width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; border-radius: 6px; "
+        f"background: {_p[current]}; border: 1px solid {_p[current]}; }}",
+        f"{box} > div {{ {_VISUALLY_HIDDEN} }}",  # its label ("Colour: …") and the popover's chevron
+        f"{buttons} {{ width: 2rem; height: 2rem; min-height: 0; padding: 0; border-radius: 6px; color: {_p['bg']}; }}",
+        f"{labels} {{ {_VISUALLY_HIDDEN} }}",
+        *(f"{s} button {{ background: {_p[name]}; border: 1px solid {_p[name]}; }}" for name, s in swatch.items()),
+        # Pointed at or tabbed to: a cherry blossom ring, like a card's border on hover.
+        f"{pointed} {{ outline: 1px solid {_p['pinkDim']}; outline-offset: 2px; }}",
+    ])
+
+
+def _series(p: dict[str, str]) -> dict[str, str]:
+    """Meaning stays fixed across every chart, and across both looks."""
+    return {
+        "income": p["sage"],
+        "housing": p["sky"],  # rent & utilities
+        "spending": p["pink"],
+        "investing": p["lavender"],
+        "net": p["text"],
+    }
+
+
+def _categorical(p: dict[str, str]) -> tuple[str, ...]:
+    # Sky stands in for butter (the user's choice, 2026-11-30: no yellow in any graph). Separation is
+    # no worse than with butter: the weakest adjacent pair is still peach/sage (dataviz validator).
+    return (p["pink"], p["lavender"], p["sage"], p["peach"], p["mint"], p["sky"], p["pinkDim"])
+
+
+SERIES = _series(_p)
+# Point-in-time figures (balances on a day, not sums over a period).
+NET_WORTH = _p["pink"]  # the user's choice: the Overview's net worth is cherry blossom pink
+INVESTMENT_VALUE = _p["mint"]  # a color no other Overview tile wears
+CATEGORICAL = _categorical(_p)
+OTHER = _p["muted"]  # a breakdown's folded tail, "Other"
+FONT_STACK = '"Segoe UI", system-ui, sans-serif'
+
+
+def _callout_colors(p: dict[str, str]) -> dict[str, str]:
+    return {"note": p["pink"], "warn": p["amber"], "error": p["red"]}
+
+
+# The sidebar rests as a rail of page icons and opens over the page on hover (the user's request,
+# 2026-11-30). Open, it's Streamlit 1.67's default sidebar width (its theme's defaultSidebarWidth).
+SIDEBAR_RAIL = "3.5rem"  # 56px: a page icon centred, with room for the current page's highlight
+SIDEBAR_OPEN = "18.75rem"
+
+
+def _sidebar_shadow(p: dict[str, str]) -> str:
+    # A soft cherry blossom glow rather than a black shadow, which wouldn't show on the near-black page.
+    return f"0.5rem 0 1.5rem -0.5rem {p['pinkDim']}40"
+
+
+SIDEBAR_SHADOW = _sidebar_shadow(_p)
+THEME_TOGGLE_KEY = "theme-toggle"
+
+# Every selector starts with .stApp and every custom class with ns-, so these rules
+# never leak outside the app or collide with Streamlit's own class names.
+_CSS = Template(
+    """
+.stApp { font-family: $font; line-height: 1.6; }
+.stApp h1 { font-size: 2.2rem; font-weight: 300; color: $pink; letter-spacing: 0; }
+.stApp h2 { font-size: 1.2rem; font-weight: 600; color: $pink; letter-spacing: 0; }
+.stApp h3 { color: $pink; letter-spacing: 0; }
+.stApp [data-testid="stNavSectionHeader"] p { color: $pink; }
+/* A section title (Dashboard, Data) collapses its section on a click in Streamlit 1.67, and its pages
+   stop rendering: in the rail that empties it with nothing to show why. So an open section's title
+   takes no clicks, at every width, and the arrow goes. A title alone in its section belongs to one
+   collapsed earlier (Streamlit remembers that in the browser) and keeps its click, to open it again. */
+.stApp [data-testid="stNavSectionHeader"]:not(:only-child) { pointer-events: none; }
+.stApp [data-testid="stNavSectionHeader"] > div:has([data-testid="stIconMaterial"]) { display: none; }
+.stApp [data-testid="stSidebarNavLink"][aria-current="page"] p,
+.stApp [data-testid="stSidebarNavLink"][aria-current="page"] [data-testid="stIconMaterial"] { color: $pink; }
+/* The sidebar's slot in the page's row stays rail-wide whatever Streamlit says (it sets the width
+   inline, as its sidebar is resizable, and slides a collapsed one away), so the main column never
+   moves: the panel inside is what widens, over the page. Below 768px Streamlit's own mobile sidebar
+   takes over, with its own buttons. */
+@media (min-width: 768px) {
+  .stApp [data-testid="stSidebar"] {
+    width: $rail !important; min-width: $rail !important; max-width: $rail !important;
+    transform: none !important; box-shadow: none;
+  }
+  .stApp [data-testid="stSidebarContent"] {
+    position: absolute; top: 0; left: 0; width: $rail; height: 100%; padding: 0 0.75rem;
+    overflow-x: hidden; overflow-y: auto; scrollbar-gutter: auto;
+    background: $bg; border-right: 1px solid $border;
+    transition: width 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  /* Keyboard focus opens it too, but not mouse focus: Chrome focuses a link you click, and that
+     would hold the sidebar open after you pick a page and move back to it. */
+  .stApp [data-testid="stSidebar"]:hover [data-testid="stSidebarContent"],
+  .stApp [data-testid="stSidebar"]:focus-within:has(:focus-visible) [data-testid="stSidebarContent"] {
+    width: $sidebar_open; border-right-color: $pinkDim; box-shadow: $sidebar_shadow;
+  }
+  /* In the rail only the icons show. The rest fades rather than going away, so nothing moves. */
+  .stApp [data-testid="stNavSectionHeader"],
+  .stApp [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
+  .stApp .st-key-$toggle [data-testid="stMarkdownContainer"] { opacity: 0; transition: opacity 0.15s ease; }
+  .stApp [data-testid="stSidebar"]:hover [data-testid="stNavSectionHeader"],
+  .stApp [data-testid="stSidebar"]:hover [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
+  .stApp [data-testid="stSidebar"]:hover .st-key-$toggle [data-testid="stMarkdownContainer"],
+  .stApp [data-testid="stSidebar"]:focus-within:has(:focus-visible) [data-testid="stNavSectionHeader"],
+  .stApp [data-testid="stSidebar"]:focus-within:has(:focus-visible) [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
+  .stApp [data-testid="stSidebar"]:focus-within:has(:focus-visible) .st-key-$toggle [data-testid="stMarkdownContainer"] {
+    opacity: 1;
+  }
+  /* The light/dark toggle sits at the bottom left, its icon in line with the page icons above. */
+  .stApp .st-key-$toggle { position: absolute; left: 0.75rem; bottom: 1rem; width: max-content; }
+  /* One behaviour, not two: no collapse («) or expand (») button, no drag-to-resize edge. */
+  .stApp [data-testid="stSidebarCollapseButton"],
+  .stApp [data-testid="stExpandSidebarButton"],
+  .stApp [data-testid="stSidebar"] div:has(> [data-testid="stSidebarResizeHandle"]) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stApp [data-testid="stSidebar"],
+  .stApp [data-testid="stSidebarContent"],
+  .stApp [data-testid="stNavSectionHeader"],
+  .stApp [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
+  .stApp .st-key-$toggle [data-testid="stMarkdownContainer"] { transition: none; }
+}
+.stApp .ns-kpi {
+  background: $surface; border: 1px solid $border; border-radius: 8px; padding: 18px 20px;
+  box-shadow: none; transition: border-color 0.15s ease;
+}
+.stApp .ns-kpi:hover { border-color: $pinkDim; }
+.stApp .ns-kpi-label { color: $muted; font-size: 0.85rem; }
+.stApp .ns-kpi-value {
+  color: var(--ns-accent); font-size: 1.75rem; font-weight: 300; line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.stApp [class*="st-key-card-"] {  /* st.container(key="card-...") */
+  border-radius: 8px; padding: 18px 20px; box-shadow: none; transition: border-color 0.15s ease;
+}
+.stApp [class*="st-key-card-"]:hover { border-color: $pinkDim; }
+/* An account card's first line (st.container key="heading-<id>"): its name, its colour box, its ⚙. A
+   heading in a row loses the 0.75rem above it; this gives it back, less the 0.2rem Streamlit pulls
+   every row up by (room for its children's focus rings), so the name sits where it did on its own. */
+.stApp [class*="st-key-heading-"] { margin-top: 0.55rem; }
+/* The card's ⚙ (st.popover key="settings-<id>"), after its colour box: the box's size, so the name's
+   line is no taller than before (a popover's button is 2.5rem), showing only its gear (the popover's
+   chevron is aria-hidden). It ends the heading row, which clips what spills past its edge (a
+   horizontal container scrolls), so it keeps 3px on its right for its ring: 1px wide, 2px out, the
+   colour box's ring. */
+.stApp [class*="st-key-settings-"] [data-testid="stPopoverButton"] {
+  width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; margin-right: 3px; justify-content: center;
+}
+.stApp [class*="st-key-settings-"] [data-testid="stPopoverButton"] div[aria-hidden="true"] { display: none; }
+/* Streamlit pulls a popover button's label 5px towards its chevron (margin-right: -5px on the
+   label's wrapper, the button's one child): with the chevron gone, that put the gear 2.5px right of
+   centre. Without the margin it sits in the middle of its square. */
+.stApp [class*="st-key-settings-"] [data-testid="stPopoverButton"] > div:first-child { margin: 0; }
+.stApp [class*="st-key-settings-"] [data-testid="stPopoverButton"]:hover,
+.stApp [class*="st-key-settings-"] [data-testid="stPopoverButton"]:focus-visible {
+  outline: 1px solid $pinkDim; outline-offset: 2px;
+}
+.stApp .ns-account-meta { color: $muted; font-size: 0.9rem; }
+.stApp .ns-account-balance { color: $muted; font-size: 0.9rem; margin: 0.4rem 0 0.25rem; }
+.stApp .ns-account-balance-value { color: $text; font-size: 1.4rem; font-weight: 300; margin: 0 0.45rem; }
+.stApp .ns-kpi-note { color: $muted; font-size: 0.8rem; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.stApp .ns-kpi-sm { padding: 12px 16px; }
+.stApp .ns-kpi-sm .ns-kpi-value {
+  font-size: 1.25rem; font-weight: 400; font-variant-numeric: normal;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stApp .ns-kpi-swatch {
+  display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px;
+  vertical-align: 0.1em;
+}
+.stApp .ns-kpi-price { width: fit-content; min-width: 18rem; margin-bottom: 0.75rem; }
+.stApp .ns-kpi-price .ns-kpi-value { font-size: 2.25rem; line-height: 1.25; font-variant-numeric: normal; }
+.stApp .ns-change { font-size: 0.95rem; margin-top: 2px; }
+.stApp .ns-change-up { color: $sage; }
+.stApp .ns-change-down { color: $red; }
+.stApp .ns-change-flat { color: $muted; }
+.stApp .ns-hero {
+  background: $surface; border: 1px solid $border; border-radius: 8px; padding: 18px 24px;
+  margin: 0.25rem 0 0.5rem; box-shadow: none; transition: border-color 0.15s ease;
+}
+.stApp .ns-hero:hover { border-color: $pinkDim; }
+.stApp .ns-hero-label { color: $muted; font-size: 0.95rem; }
+.stApp .ns-hero-value { color: var(--ns-accent); font-size: 3rem; font-weight: 300; line-height: 1.2; }
+.stApp .ns-hero-note { color: $muted; font-size: 0.9rem; }
+/* Each account under the net worth: a small ledger as wide as its longest line, at least 20rem (the
+   box spans the page, and amounts out at its far edge would sit too far from their names), names
+   muted on the left (the Overview draws each in its account's colour, inline), amounts right-aligned
+   in one column with lined-up digits. */
+.stApp .ns-hero-rows {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 2.5rem; row-gap: 0.1rem;
+  align-items: baseline; width: fit-content; min-width: min(20rem, 100%); max-width: 100%;
+  border-top: 1px solid $border; margin-top: 0.5rem; padding-top: 0.5rem;
+}
+.stApp .ns-hero-row { display: contents; }
+.stApp .ns-hero-row-name { color: $muted; font-size: 0.9rem; overflow-wrap: anywhere; }
+.stApp .ns-hero-row-amount {
+  color: $text; font-size: 0.9rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.stApp .ns-hero-rows + .ns-hero-note { margin-top: 0.5rem; }
+.stApp .ns-kpi-grid { container-type: inline-size; margin-bottom: 0.75rem; }
+.stApp .ns-kpi-row { display: grid; grid-template-columns: repeat(var(--ns-cols), minmax(0, 1fr)); gap: 1rem; }
+.stApp .ns-kpi-row .ns-kpi { container-type: inline-size; }
+.stApp .ns-kpi-row .ns-kpi-value { font-size: clamp(1.1rem, 19cqi, 1.75rem); white-space: nowrap; }
+@container (max-width: 60rem) {
+  .stApp .ns-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 26rem) {
+  .stApp .ns-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.stApp .ns-callout {
+  background: $surface; border: 1px solid $border; border-left: 3px solid var(--ns-accent);
+  border-radius: 8px; padding: 12px 16px; margin: 0.25rem 0 1rem; color: $text;
+}
+.stApp .ns-demo strong { color: $lavender; font-weight: 600; letter-spacing: 0.02em; }
+.stApp .ns-practice strong { color: $sage; font-weight: 600; letter-spacing: 0.02em; }
+.stApp .ns-demo-note { color: $muted; margin-left: 0.75rem; }
+.stApp .stButton > button,
+.stApp .stFormSubmitButton > button {
+  background: $lavender; color: $bg; border: 1px solid $lavender; border-radius: 6px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.stApp .stButton > button:hover,
+.stApp .stFormSubmitButton > button:hover {
+  background: $pink; border-color: $pink; color: $bg;
+}
+.stApp .stButton > button:disabled,
+.stApp .stButton > button:disabled:hover {
+  background: $surface; border-color: $border; color: $muted; cursor: not-allowed;
+}
+/* The light/dark toggle is quiet like a page link, not a filled button: its icon in the text colour,
+   cherry blossom when pointed at. */
+.stApp .st-key-$toggle .stButton button,
+.stApp .st-key-$toggle .stButton button:hover {
+  background: transparent; border-color: transparent; padding: 0.25rem 0.5rem; width: max-content;
+  justify-content: flex-start; white-space: nowrap;
+}
+.stApp .st-key-$toggle .stButton button { color: $text; }
+.stApp .st-key-$toggle .stButton button:hover,
+.stApp .st-key-$toggle .stButton button:focus-visible { color: $pink; }
+"""
+)
+
+
+def _css(p: dict[str, str]) -> str:
+    return _CSS.substitute(**p, font=FONT_STACK, rail=SIDEBAR_RAIL, sidebar_open=SIDEBAR_OPEN,
+                           sidebar_shadow=_sidebar_shadow(p), toggle=THEME_TOGGLE_KEY)
+
+
+CSS = _css(_p)
+
+
+def night_sakura_template(_p: dict[str, str] = DARK_PALETTE) -> go.layout.Template:
+    axis = dict(
+        gridcolor=_p["border"],
+        linecolor=_p["border"],
+        zerolinecolor=_p["border"],
+        tickcolor=_p["border"],
+        tickfont=dict(color=_p["text"]),
+        title=dict(font=dict(color=_p["muted"])),
+    )
+    sequential = [[0, _p["border"]], [1, _p["pink"]]]
+    return go.layout.Template(
+        layout=go.Layout(
+            paper_bgcolor=_p["surface"],
+            plot_bgcolor=_p["surface"],
+            font=dict(family=FONT_STACK, color=_p["text"], size=13),
+            title=dict(font=dict(color=_p["white"])),
+            colorway=list(_categorical(_p)),
+            xaxis=axis,
+            yaxis=axis,
+            legend=dict(font=dict(color=_p["text"]), bgcolor="rgba(0,0,0,0)"),
+            hoverlabel=dict(bgcolor=_p["bg"], bordercolor=_p["pinkDim"], font=dict(color=_p["white"], family=FONT_STACK)),
+            # Plotly's default colorscales contain blue; replace them.
+            colorscale=dict(
+                sequential=sequential,
+                sequentialminus=sequential,
+                diverging=[[0, _p["sage"]], [0.5, _p["border"]], [1, _p["pink"]]],
+            ),
+        )
+    )
+
+
+def _streamlit_theme(mode: Mode, p: dict[str, str]) -> dict[str, Any]:
+    """The [theme] options Streamlit draws its own widgets with (inputs, the data editor's grid,
+    menus). .streamlit/config.toml holds the dark ones (a test keeps them equal)."""
+    return {
+        "theme.base": mode,
+        "theme.primaryColor": p["pink"],
+        "theme.backgroundColor": p["bg"],
+        "theme.secondaryBackgroundColor": p["surface"],
+        "theme.textColor": p["text"],
+        "theme.linkColor": p["pink"],
+        "theme.borderColor": p["border"],
+        "theme.baseRadius": "6px",
+        "theme.font": "Segoe UI, system-ui, sans-serif",
+        "theme.chartCategoricalColors": list(_categorical(p)),
+        # Streamlit's basic palette: no blue anywhere, so blue maps to lavender.
+        "theme.blueColor": p["lavender"],
+        "theme.greenColor": p["sage"],
+        "theme.redColor": p["red"],
+        "theme.yellowColor": p["butter"],
+        "theme.orangeColor": p["amber"],
+        "theme.violetColor": p["lavender"],
+        "theme.sidebar.backgroundColor": p["bg"],
+    }
+
+
+@dataclass(frozen=True)
+class Look:
+    """Everything one mode draws with."""
+
+    mode: Mode
+    palette: dict[str, str]
+    series: dict[str, str]
+    categorical: tuple[str, ...]
+    net_worth: str
+    investment_value: str
+    other: str
+    callout_colors: dict[str, str]
+    css: str
+    template: go.layout.Template
+    streamlit: dict[str, Any]
+
+
+def _look(mode: Mode) -> Look:
+    p = PALETTES[mode]
+    return Look(
+        mode=mode, palette=p, series=_series(p), categorical=_categorical(p), net_worth=p["pink"],
+        investment_value=p["mint"], other=p["muted"], callout_colors=_callout_colors(p), css=_css(p),
+        template=night_sakura_template(p), streamlit=_streamlit_theme(mode, p),
+    )
+
+
+LOOKS: dict[Mode, Look] = {mode: _look(mode) for mode in MODES}
+_MODE_STATE = "ns-theme"  # session state: the mode this run draws in, set by apply_theme
+_META_KEY = "theme"  # the database's meta table: the mode the user last picked
+
+
+def current() -> Look:
+    """The look this run draws in. Outside a Streamlit run (tests, scripts), or before apply_theme
+    has run, the dark one."""
+    if get_script_run_ctx() is None:
+        return LOOKS["dark"]
+    mode = st.session_state.get(_MODE_STATE, "dark")
+    return LOOKS[mode if mode in LOOKS else "dark"]
+
+
+def palette() -> dict[str, str]:
+    return current().palette
+
+
+def stored_mode(conn) -> Mode:
+    """The mode the user last picked, dark when there's none (or something unexpected)."""
+    from money import db
+
+    mode = db.get_meta(conn, _META_KEY)
+    return mode if mode in MODES else "dark"
+
+
+def register_plotly_template(look: Look | None = None) -> None:
+    """Make `look`'s template (the current look's when None) plotly's default."""
+    pio.templates["night_sakura"] = (look or current()).template
+    pio.templates.default = "night_sakura"
+
+
+def _sync_streamlit_theme(look: Look) -> bool:
+    """Set Streamlit's [theme] options to `look`'s; True when any of them changed. The config is the
+    server's, so every open tab follows on its next run (a single-user app, and the real app and
+    money demo are separate servers)."""
+    changed = False
+    for key, value in look.streamlit.items():
+        if st_config.get_option(key) != value:
+            st_config.set_option(key, value)
+            changed = True
+    return changed
+
+
+def _toggle(to: Mode) -> None:
+    """The toggle's click: store the other mode. The run the click starts switches to it."""
+    from money import db
+
+    with closing(db.connect()) as conn, conn:
+        db.set_meta(conn, _META_KEY, to)
+
+
+def apply_theme(conn) -> None:
+    """app.py calls this on every run, before the launch sync and the page, so nothing draws
+    unstyled while Plaid syncs. The pages don't call it again.
+
+    It draws in the mode stored in `conn`'s database. When Streamlit's own theme isn't that mode
+    yet (just after the toggle, or the first run after a restart in light mode) it sets it and
+    reruns at once: Streamlit sends its theme at the start of a run, so only the next run carries it."""
+    look = LOOKS[stored_mode(conn)]
+    if _sync_streamlit_theme(look):
+        st.rerun()
+    st.session_state[_MODE_STATE] = look.mode
+    register_plotly_template(look)
+    st.markdown(f"<style>{look.css}</style>", unsafe_allow_html=True)
+    theme_toggle(look.mode)
+
+
+def theme_toggle(mode: Mode) -> None:
+    """The button at the bottom left of the sidebar that switches to the other look."""
+    other: Mode = "light" if mode == "dark" else "dark"
+    st.sidebar.button(
+        f"{other.capitalize()} theme",
+        key=THEME_TOGGLE_KEY,
+        icon=":material/light_mode:" if other == "light" else ":material/dark_mode:",
+        on_click=_toggle,
+        args=(other,),
+    )
+
+
+def kpi_tile(
+    label: str, value: str, color: str, note: str | None = None, *, small: bool = False, swatch: str | None = None
+) -> str:
+    """A stat tile. `small` is the compact second row; `swatch` puts a chart color's square before
+    the value, tying it to the slice or bar that wears that color."""
+    note_html = f'<div class="ns-kpi-note">{html.escape(note)}</div>' if note else ""
+    swatch_html = (
+        f'<span class="ns-kpi-swatch" aria-hidden="true" style="background:{html.escape(swatch)}"></span>'
+        if swatch
+        else ""
+    )
+    classes = "ns-kpi ns-kpi-sm" if small else "ns-kpi"
+    return (
+        f'<div class="{classes}" style="--ns-accent:{html.escape(color)}">'
+        f'<div class="ns-kpi-label">{html.escape(label)}</div>'
+        f'<div class="ns-kpi-value">{swatch_html}{html.escape(value)}</div>'
+        f"{note_html}"
+        "</div>"
+    )
+
+
+_CHANGE = {"up": ("ns-change-up", "▲ "), "down": ("ns-change-down", "▼ "), None: ("ns-change-flat", "")}
+
+
+def price_tile(
+    label: str, value: str, color: str, change: str, direction: Literal["up", "down"] | None, note: str | None = None
+) -> str:
+    """A kpi_tile card the way a trading app shows a price: a bigger value, then its change (sage and
+    ▲ up, red and ▼ down; the glyph and the sign in `change` carry it too, never color alone), then
+    a muted note."""
+    css_class, glyph = _CHANGE[direction]
+    glyph_html = f'<span aria-hidden="true">{glyph}</span>' if glyph else ""
+    note_html = f'<div class="ns-kpi-note">{html.escape(note)}</div>' if note else ""
+    return (
+        f'<div class="ns-kpi ns-kpi-price" style="--ns-accent:{html.escape(color)}">'
+        f'<div class="ns-kpi-label">{html.escape(label)}</div>'
+        f'<div class="ns-kpi-value">{html.escape(value)}</div>'
+        f'<div class="ns-change {css_class}">{glyph_html}{html.escape(change)}</div>'
+        f"{note_html}"
+        "</div>"
+    )
+
+
+def kpi_row(tiles: list[str]) -> str:
+    """kpi_tile()s side by side in one row; on a narrow page they wrap into rows of three (then two)
+    instead of squeezing, and each value shrinks with its tile rather than wrapping."""
+    return f'<div class="ns-kpi-grid"><div class="ns-kpi-row" style="--ns-cols:{len(tiles)}">{"".join(tiles)}</div></div>'
+
+
+HeroRow = tuple[str, str] | tuple[str, str, str | None]
+
+
+def hero_html(label: str, value: str, color: str, notes: list[str], rows: Sequence[HeroRow] = ()) -> str:
+    """The one big figure a page leads with (the Overview's net worth), with muted notes under it.
+    `rows` are (name, amount) lines drawn after the first note (the Overview's "as of"), under a
+    thin line: the name on the left, muted, or in the row's third item, a colour (an account's), when
+    it has one; the amount on the right. Any further notes follow them."""
+
+    def note_html(text: str) -> str:
+        return f'<div class="ns-hero-note">{html.escape(text)}</div>'
+
+    def row_html(name: str, amount: str, name_color: str | None = None) -> str:
+        style = f' style="color:{html.escape(name_color)}"' if name_color else ""
+        return (
+            f'<div class="ns-hero-row"><span class="ns-hero-row-name"{style}>{html.escape(name)}</span>'
+            f'<span class="ns-hero-row-amount">{html.escape(amount)}</span></div>'
+        )
+
+    rows_html = '<div class="ns-hero-rows">' + "".join(row_html(*row) for row in rows) + "</div>" if rows else ""
+    return (
+        f'<div class="ns-hero" style="--ns-accent:{html.escape(color)}">'
+        f'<div class="ns-hero-label">{html.escape(label)}</div>'
+        f'<div class="ns-hero-value">{html.escape(value)}</div>'
+        f"{''.join(note_html(n) for n in notes[:1])}{rows_html}{''.join(note_html(n) for n in notes[1:])}"
+        "</div>"
+    )
+
+
+Kind = Literal["note", "warn", "error"]
+
+
+def callout_html(text: str, kind: Kind = "note") -> str:
+    """A themed stand-in for st.info / st.warning / st.error (st.info is blue)."""
+    color = current().callout_colors[kind]
+    return f'<div class="ns-callout" style="--ns-accent:{color}">{html.escape(text)}</div>'
+
+
+def callout(text: str, kind: Kind = "note") -> None:
+    st.markdown(callout_html(text, kind), unsafe_allow_html=True)
+
+
+# mode → (its CSS class, its palette colour, its name, the muted line after it)
+_MODE_BANNERS: dict[str, tuple[str, str, str, str]] = {
+    "demo": ("ns-demo", "lavender", "Demo Data", "A made-up year: none of these accounts or people are real."),
+    "practice": ("ns-practice", "sage", "Practice", "Plaid's test bank. Nothing here is real."),
+}
+
+
+def mode_banner_html(mode: str) -> str:
+    """The banner app.py puts above every page when what's shown isn't the user's own money: "demo"
+    in `money demo` (the user's request, 2026-12-03), in lavender so it doesn't read as one of the
+    pink notes under it; "practice" in the Practice workspace (Plaid Sandbox), in sage."""
+    css_class, color, name, note = _MODE_BANNERS[mode]
+    # Escaped as element text, where quotes need no escaping: "Plaid's" keeps its apostrophe.
+    return (
+        f'<div class="ns-callout {css_class}" style="--ns-accent:{palette()[color]}">'
+        f"<strong>{html.escape(name, quote=False)}</strong>"
+        f'<span class="ns-demo-note">{html.escape(note, quote=False)}</span>'
+        "</div>"
+    )
+
+
+def demo_banner_html() -> str:
+    """The banner above every page in `money demo`."""
+    return mode_banner_html("demo")
+
+
+def flash_value(messages: str | list[tuple[str, Kind]], seconds: float = 4.0) -> tuple[list[tuple[str, Kind]], float]:
+    if isinstance(messages, str):
+        messages = [(messages, "note")]
+    return (list(messages), time.monotonic() + seconds)
+
+
+def set_flash(key: str, messages: str | list[tuple[str, Kind]], seconds: float = 4.0) -> None:
+    """Notes to show after st.rerun(). They last a few seconds, not one run: a widget such as
+    st.data_editor can trigger an extra rerun right after, which would wipe a one-run note."""
+    st.session_state[key] = flash_value(messages, seconds)
+
+
+def has_flash(key: str) -> bool:
+    """Whether show_flash(key) has notes to show on this run."""
+    item = st.session_state.get(key)
+    return bool(item) and time.monotonic() <= item[1]
+
+
+def show_flash(key: str) -> None:
+    item = st.session_state.get(key)
+    if not item:
+        return
+    messages, until = item
+    if time.monotonic() > until:
+        del st.session_state[key]
+        return
+    for text, kind in messages:
+        callout(text, kind)
+
+
+def _luminance(hex_color: str) -> float:
+    h = hex_color.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    channels = [int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    r, g, b = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    """WCAG 2.1 contrast ratio, 1.0 to 21.0."""
+    a, b = sorted((_luminance(fg), _luminance(bg)), reverse=True)
+    return (a + 0.05) / (b + 0.05)

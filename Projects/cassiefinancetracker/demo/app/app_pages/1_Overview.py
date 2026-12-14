@@ -1,0 +1,422 @@
+"""Overview: net worth today, then income, rent & utilities, spending, money invested and the
+investments' value for a month or a longer period (3, 6 or 12 months, or all time), plus what the
+money was made of and how it moved: savings rate and other stats, the portfolio (its value against
+your deposits), two breakdown panels (donut or bars), spending by category over time, top
+merchants and recurring charges."""
+
+from contextlib import closing
+from datetime import date
+
+import pandas as pd
+import streamlit as st
+
+from money import analytics, balances, db, plaid_sync, rules, theme
+from money.categories import load_categories
+from money.charts import (
+    breakdown_bars,
+    category_trend_chart,
+    donut_chart,
+    portfolio_chart,
+    slot_style,
+)
+from money.totals import (
+    PERIODS,
+    classify_rows,
+    fmt_day,
+    fmt_money,
+    fmt_signed,
+    last_n_months,
+    month_label,
+    month_totals,
+    months_with_data,
+    period_sum,
+    period_window,
+    span,
+)
+
+EMPTY = "No transactions yet. Connect your bank with Plaid on the Accounts page."
+PERIOD_SETTING = "overview_period"  # remembered between visits (meta table)
+TILES = (
+    ("Income", "income"),
+    ("Rent & utilities", "housing"),
+    ("Spending", "spending"),
+    ("Invested", "investing"),  # money put into investments; Investment value goes beside it
+    ("Net", "net"),
+)
+CHART_CONFIG = {"displayModeBar": False}
+CHART_FORMS = ("Donut", "Bars")
+PANELS = (("left", "Spending by category"), ("right", "Spending by merchant"))
+ALL = 0  # the Account picker's All: not None, which Streamlit treats as an empty box; account ids start at 1
+PICK = "portfolio_pick"  # the Portfolio's Account pick (an account id, or ALL), for the browser session
+PICKER_WIDTH = 320  # px: the Account picker is about as wide as the value box under it, not the page
+
+
+def remember_period(period: str) -> None:
+    with closing(db.connect()) as conn, conn:
+        db.set_meta(conn, PERIOD_SETTING, period)
+
+
+def names(items: tuple[str, ...]) -> str:
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def net_worth_figure(nw: balances.NetWorth, accounts) -> None:
+    """Everything added together, as of the latest day the app knows of, then each account's value on
+    its own line (checking, savings, credit, investment), its name in the account's colour (`accounts`
+    are db.list_accounts' rows, which hold the colour chosen). It doesn't follow Show."""
+    rows: list[tuple[str, str, str]] = []
+    chosen = {a["id"]: a["color"] for a in accounts}
+    if nw.total_cents is None:
+        value = "—"
+        notes = [
+            "No balances yet. On the Accounts page, enter what each account held on one day "
+            "(for Edward Jones, its value); the app works out the rest from your transactions."
+        ]
+    else:
+        value = fmt_money(nw.total_cents)
+        rows = [
+            (p.name + (f" on {fmt_day(p.as_of)}" if p.type == balances.INVESTMENT and p.as_of != nw.as_of else ""),
+             fmt_money(p.cents), theme.account_color(p.type, chosen.get(p.account_id)))
+            for p in balances.in_account_order(nw.parts)
+        ]
+        notes = [f"as of {fmt_day(nw.as_of)}"]
+        if nw.missing:
+            notes.append(f"Not counted: {names(nw.missing)} (no balance yet). Add one on the Accounts page.")
+    st.markdown(theme.hero_html("Net worth", value, theme.current().net_worth, notes, rows), unsafe_allow_html=True)
+
+
+def investment_value_tile(accounts, snapshots, day: date) -> str:
+    """What the investment accounts were worth at the end of the period: a point in time, so no average."""
+    v = balances.investment_value(accounts, snapshots, day)
+    if not v.has_accounts:
+        value, note = "—", "No investment accounts yet"
+    elif v.total_cents is None:
+        value, note = "—", f"No value by {fmt_day(day)}"
+    else:
+        value = fmt_money(v.total_cents)
+        first, last = v.dates[0], v.dates[-1]
+        note = f"as of {fmt_day(last)}" if first == last else (
+            f"values from {fmt_day(first)} to {fmt_day(last)}")
+        if v.missing:
+            note += f"; {names(v.missing)} not counted"
+    return theme.kpi_tile("Investment value", value, theme.current().investment_value, note=note)
+
+
+def keep_pick() -> None:
+    """The Account picker's on_change: keep the pick for the browser session. A box cleared to
+    nothing (None) goes back to All."""
+    if st.session_state["portfolio_account"] is None:
+        st.session_state["portfolio_account"] = ALL
+    st.session_state[PICK] = st.session_state["portfolio_account"]
+
+
+def account_pick(accounts, snapshots) -> int | None:
+    """The Portfolio's Account picker; returns the investment account picked, or None for All. Its
+    options are the investment accounts with a value, so it's drawn only for two or more: with one,
+    All would show the same thing. The pick outlasts the page (a widget's own state doesn't). A
+    kept pick that's no longer an option, or anything that isn't one, means All."""
+    valued = {s.account_id for s in snapshots}
+    names = {a["id"]: a["name"] for a in accounts if a["type"] == balances.INVESTMENT and a["id"] in valued}
+    if len(names) < 2:
+        return None
+    ids = [ALL, *names]
+    kept = st.session_state.get(PICK)
+    picked = st.selectbox(
+        "Account", ids, index=ids.index(kept) if kept in names else 0,
+        format_func=lambda i: "All" if i == ALL else names[i], key="portfolio_account", on_change=keep_pick,
+        width=PICKER_WIDTH,
+    )
+    return picked if picked in names else None
+
+
+def portfolio_section(accounts, snapshots, flows: pd.DataFrame) -> None:
+    """The investment accounts like a trading app: an Account picker (All, or one of them), a boxed
+    headline (the value, its change over the range, and how much of that was deposits versus the
+    market), a range picker of its own (it doesn't follow Show), and the chart. `flows` is
+    balances.deposits'; a row that's no one account's counts only in All."""
+    if balances.portfolio(accounts, snapshots, flows, "All") is None:
+        theme.callout(
+            "No investment values yet. Add an investment account, such as Edward Jones, "
+            "and its values on the Accounts page."
+        )
+        return
+    picked = account_pick(accounts, snapshots)
+    if picked is not None:
+        accounts, flows = [a for a in accounts if a["id"] == picked], flows[flows["account_id"] == picked]
+    box = st.container()  # filled once the range is known, but shown above the range picker
+    key = st.segmented_control(
+        "Range", balances.PORTFOLIO_RANGES, default="1Y", required=True, key="portfolio_range",
+        label_visibility="collapsed",
+    ) or "1Y"
+    p = balances.portfolio(accounts, snapshots, flows, key)
+
+    label = p.accounts[0] if len(p.accounts) == 1 else "Portfolio value"
+    since = f"since {fmt_day(p.start)}"
+    if p.change_cents:
+        ratio = f" ({p.change_ratio:+.1%})" if p.change_ratio is not None else ""
+        change, direction = f"{fmt_signed(p.change_cents)}{ratio} {since}", (
+            "up" if p.change_cents > 0 else "down")
+    else:
+        change, direction = f"No change {since}", None
+    deposits = f"Deposits {fmt_money(p.added_cents)}"  # net: money that came back lowers it
+    box.markdown(
+        theme.price_tile(f"{label} · {fmt_day(p.end)}", fmt_money(p.value_cents), theme.current().investment_value,
+                         change, direction, note=f"{deposits} · Market {fmt_signed(p.market_cents)}"),
+        unsafe_allow_html=True,
+    )
+    show_chart(
+        portfolio_chart(p),
+        f"{label}, {fmt_day(p.start)} to {fmt_day(p.end)}: value from "
+        f"{fmt_money(p.start_cents)} to {fmt_money(p.value_cents)}; {deposits.lower()}, "
+        f"and the market {fmt_signed(p.market_cents)}.",
+    )
+    v = p.values
+    with st.expander("Table view"):
+        st.dataframe(
+            pd.DataFrame({
+                "Date": [fmt_day(d) for d in v["date"]],
+                "Value": [fmt_money(int(c)) for c in v["value_cents"]],
+                "Deposits": [fmt_money(int(c)) for c in v["deposits_cents"]],
+                "Market": [fmt_signed(int(c)) for c in v["market_cents"]],
+            }),
+            hide_index=True,
+            width="stretch",
+            column_config=money_columns("Value", "Deposits", "Market"),
+        )
+
+
+def show_chart(fig, alt: str, key: str | None = None) -> None:
+    st.plotly_chart(fig, theme=None, width="stretch", config=CHART_CONFIG, alt=alt, key=key)
+
+
+def money_columns(*names: str) -> dict:
+    """Dollar amounts (fmt_money text) line up on the right, like numbers."""
+    return {name: st.column_config.TextColumn(name, alignment="right") for name in names}
+
+
+def small_tiles(kpis: analytics.Kpis, swatch: str | None) -> None:
+    rate = kpis.savings_rate
+    change = kpis.change
+    if change is None:
+        change_value, change_note = "—", "Nothing earlier to compare"
+    else:
+        average = "monthly average " if len(change.previous_months) > 1 else ""
+        change_value, change_note = f"{change.ratio:+.0%}", f"{average}vs {span(change.previous_months)}"
+    tiles = (
+        ("Savings rate", f"{rate:.0%}" if rate is not None else "—",
+         "Net ÷ income" if rate is not None else "No income this period", None),
+        ("Daily spending", fmt_money(kpis.daily_spending_cents),
+         f"Average over {kpis.days} days" if kpis.days else None, None),
+        ("Biggest category", kpis.biggest_category or "—",
+         f"{fmt_money(kpis.biggest_cents)}, {kpis.biggest_share:.0%} of spending"
+         if kpis.biggest_category else "No spending this period", swatch),
+        ("Spending change", change_value, change_note, None),
+    )
+    for col, (label, value, note, color) in zip(st.columns(len(tiles)), tiles):
+        col.markdown(
+            theme.kpi_tile(label, value, theme.palette()["text"], note=note, small=True, swatch=color),
+            unsafe_allow_html=True,
+        )
+
+
+def breakdown_alt(b: analytics.Breakdown, when: str) -> str:
+    parts = "; ".join(
+        f"{label} {fmt_money(int(cents))} ({share:.0%})"
+        for label, cents, share in zip(b.rows["label"], b.rows["amount_cents"], b.rows["share"])
+    )
+    return f"{b.name}, {when}: {fmt_money(b.total_cents)} {b.total_label}. {parts}."
+
+
+def breakdown_panel(
+    side: str, default: str, tx: pd.DataFrame, cats, months: list[str], when: str,
+    taken: str | None = None, swap_to: str | None = None,
+) -> str:
+    """One Breakdown panel; returns the breakdown it shows. `taken` is the other panel's, left out of
+    this one's list: the same breakdown twice drew two identical charts (StreamlitDuplicateElementId).
+    If the other panel just took this one's breakdown, this one swaps to `swap_to`, what that panel
+    showed before."""
+    key = f"breakdown_{side}"
+    options = [n for n in analytics.BREAKDOWNS if n != taken]
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = next((n for n in (swap_to, default) if n in options), options[0])
+    pick, toggle = st.columns([3, 2], vertical_alignment="bottom")
+    name = pick.selectbox("Breakdown", options, key=key, label_visibility="collapsed")
+    st.session_state[f"{key}_shown"] = name  # for the other panel's swap on the next run
+    form = toggle.segmented_control(
+        "Chart", CHART_FORMS, default="Donut", required=True, key=f"breakdown_{side}_chart",
+        label_visibility="collapsed",
+    ) or "Donut"
+    b = analytics.breakdown(name, tx, cats, months)
+    if b.is_empty:
+        theme.callout(b.empty)
+        return name
+    show_chart(
+        donut_chart(b) if form == "Donut" else breakdown_bars(b), breakdown_alt(b, when), key=f"{key}_figure"
+    )
+    notes = [b.caption] if b.caption else []
+    if form == "Donut" and (b.rows["amount_cents"] < 0).any():
+        notes.append("A part below zero (more came back than went out) can't be a slice; Bars shows it.")
+    for note in notes:
+        st.caption(note)
+    return name
+
+
+theme.register_plotly_template()  # app.py applies the theme; this is for the charts when the page runs alone (tests)
+st.title("Overview")
+
+cats = load_categories()
+with closing(db.connect()) as conn:  # the accounts the user hid are left out of the whole page
+    problem = rules.ensure_applied_or_error(conn, cats)
+    df = db.load_transactions(conn, include_hidden=False)
+    saved_period = db.get_meta(conn, PERIOD_SETTING)
+    accounts = db.list_accounts(conn, include_hidden=False)
+    snapshots = balances.load_snapshots(conn, include_hidden=False)
+    # Except in working out the Portfolio's deposits: hiding a bank account doesn't change them.
+    every_row, every_account = db.load_transactions(conn), db.list_accounts(conn)
+    plaid_deposits, from_plaid = plaid_sync.load_deposits(conn), plaid_sync.deposits_from_plaid(conn)
+    try:
+        rule_list = rules.load_rules(conn, cats)
+    except ValueError:
+        rule_list = []  # `problem` already names the broken rule
+if problem:
+    theme.callout(problem, "error")
+
+# Each deposit goes to the account it's for, hidden ones too; then a hidden investment account's go with it.
+flows = balances.deposits(every_row, classify_rows(every_row, cats), rules.investing_returns(rule_list, cats),
+                          every_account, plaid_deposits, from_plaid)
+hidden = {a["id"] for a in every_account} - {a["id"] for a in accounts}
+flows = flows[~flows["account_id"].isin(hidden)]
+
+if accounts:
+    net_worth_figure(balances.net_worth(accounts, snapshots, df), accounts)
+
+if df.empty:
+    theme.callout(EMPTY)
+    st.page_link("app_pages/0_Accounts.py", label="Open Accounts", icon=":material/account_balance:")
+    # No bank rows here, but an investment account's values (and Plaid's deposits) still make a Portfolio.
+    if balances.portfolio(accounts, snapshots, flows, "All") is not None:
+        st.header("Portfolio")
+        portfolio_section(accounts, snapshots, flows)
+    st.stop()
+
+totals = month_totals(df, cats)
+months = list(totals.index[::-1])
+options = list(PERIODS)
+period = st.radio(
+    "Show",
+    options,
+    index=options.index(saved_period) if saved_period in PERIODS else 0,
+    horizontal=True,
+    key="overview_period",
+)
+if period != saved_period:
+    remember_period(period)
+
+if period == "Month":
+    end = st.selectbox("Month", months, format_func=month_label, key="overview_month")
+else:
+    end = months[0]  # periods end at your latest month
+window = period_window(totals, PERIODS[period], end)
+sums = period_sum(window)
+active_months = months_with_data(totals, window)
+if period != "Month":
+    note = (
+        f"; monthly averages use the {active_months} months with transactions"
+        if active_months < len(window)
+        else ""
+    )
+    st.caption(f"{span(list(window.index))}{note}.")
+
+period_end = pd.Period(window.index[-1], freq="M").end_time.date()
+tiles = []
+for label, key in TILES:
+    average = f"{fmt_money(round(int(sums[key]) / active_months))} a month" if period != "Month" else None
+    tiles.append(theme.kpi_tile(label, fmt_money(int(sums[key])), theme.current().series[key], note=average))
+    if key == "investing":
+        tiles.append(investment_value_tile(accounts, snapshots, period_end))
+st.markdown(theme.kpi_row(tiles), unsafe_allow_html=True)
+
+tx = analytics.classified(df, cats)
+window_months = list(window.index)
+when = month_label(end) if period == "Month" else span(window_months)
+kpis = analytics.window_kpis(tx, cats, totals, window_months)
+biggest_swatch = (
+    slot_style(analytics.category_slots(cats, tx)[kpis.biggest_category])[0] if kpis.biggest_category else None
+)
+small_tiles(kpis, biggest_swatch)
+
+st.header("Portfolio")
+portfolio_section(accounts, snapshots, flows)
+
+st.header("Breakdown")
+left_before = st.session_state.get("breakdown_left_shown")  # what the left panel showed last run
+taken = None
+for column, (side, default) in zip(st.columns(2, gap="large"), PANELS):
+    with column:
+        taken = breakdown_panel(side, default, tx, cats, window_months, when, taken=taken, swap_to=left_before)
+
+chart_months = last_n_months(totals, end, max(12, len(window)))
+chart_window = list(chart_months.index)
+st.header("Spending by category over time")
+trend = analytics.category_by_month(tx, cats, chart_window)
+if trend.empty:
+    theme.callout("No spending in these months.")
+else:
+    series = list(dict.fromkeys(trend["label"]))
+    show_chart(
+        category_trend_chart(trend),
+        f"Monthly spending stacked by category, {span(chart_window)}: {', '.join(series)}.",
+    )
+    with st.expander("Table view"):
+        grid = trend.pivot(index="month", columns="label", values="amount_cents")[series]
+        st.dataframe(
+            pd.DataFrame(
+                {label: [fmt_money(int(v)) for v in grid[label]] for label in series},
+                index=[month_label(m) for m in grid.index],
+            ),
+            width="stretch",
+        )
+
+st.header("Top merchants")
+top = analytics.top_merchants(tx, window_months)
+if top.empty:
+    theme.callout("No spending in this period.")
+else:
+    st.dataframe(
+        pd.DataFrame(
+            {
+                "Merchant": top["merchant"],
+                "Category": top["category"],
+                "Transactions": top["transactions"],
+                "Total": [fmt_money(int(c)) for c in top["total_cents"]],
+                "Average": [fmt_money(int(c)) for c in top["average_cents"]],
+            }
+        ),
+        hide_index=True,
+        width="stretch",
+        column_config=money_columns("Total", "Average"),
+    )
+
+st.header("Recurring charges")
+recurring = analytics.recurring_charges(tx, chart_window, window_months)
+if recurring.empty:
+    theme.callout(
+        "No recurring charges in this period. A charge counts once the same merchant bills you "
+        "on a steady schedule, at about the same amount, in at least 3 months."
+    )
+else:
+    st.dataframe(
+        pd.DataFrame(
+            {
+                "Merchant": recurring["merchant"],
+                "Category": recurring["category"],
+                "How often": [analytics.how_often(e) for e in recurring["every_months"]],
+                "Typical charge": [fmt_money(int(c)) for c in recurring["typical_cents"]],
+                "Yearly cost": [fmt_money(int(c)) for c in recurring["yearly_cents"]],
+                "Last charge": [fmt_day(d) for d in recurring["last_date"]],
+            }
+        ),
+        hide_index=True,
+        width="stretch",
+        column_config=money_columns("Typical charge", "Yearly cost"),
+    )

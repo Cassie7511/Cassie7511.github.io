@@ -1,0 +1,10 @@
+# Display order. The groups below say how a category counts in the totals.
+categories: [Income, Rent, Utilities, Groceries, Dining, Transportation, Shopping, Subscriptions,
+             Entertainment, Health, Personal Care, Travel, Insurance, Fees & Interest,
+             Gifts & Donations, Education, Other, Transfer, Deposit, Investing]
+income: [Income]
+# Rent & utilities: what you pay for housing minus what roommates pay you back.
+housing: [Rent, Utilities]
+# Left out of every total: moves between your own accounts, and security deposits.
+transfer: [Transfer, Deposit]
+investing: [Investing]

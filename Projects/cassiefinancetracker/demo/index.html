@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cassie's FinanceTracker demo</title>
+  <link rel="icon" href="app/assets/icon.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.css">
+  <style>
+    html, body { margin: 0; background: #0d0d0f; color: #c9c9cf; font-family: "Segoe UI", system-ui, sans-serif; }
+    .loading { max-width: 34rem; margin: 18vh auto 0; padding: 0 24px; line-height: 1.6; }
+    .loading h1 { color: #f6b3c5; font-weight: 600; font-size: 1.4rem; margin: 0 0 8px; }
+    .loading p { color: #8a8a92; margin: 0 0 6px; }  /* the site's --muted */
+    .loading a { color: #f6b3c5; }
+  </style>
+</head>
+<body>
+  <!-- Cassie's FinanceTracker, demo mode: built by money-dashboard/tools/build_web_demo.py. -->
+  <div id="root">
+    <div class="loading">
+      <h1>Loading the demo in your browser&hellip;</h1>
+      <p>It runs Python right here, on a made-up year of data. The first visit takes about 20 seconds.</p>
+      <p><a href="../">&larr; back to the project page</a></p>
+    </div>
+  </div>
+  <noscript><p class="loading">The demo needs JavaScript.</p></noscript>
+  <script type="module">
+    import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.js";
+    mount({
+      "requirements": [
+        "pandas",
+        "plotly",
+        "pyyaml",
+        "python-dotenv"
+      ],
+      "entrypoint": "app.py",
+      "files": {
+        "app.py": {
+          "url": "./app/app.py"
+        },
+        "categories.yaml": {
+          "url": "./app/categories.yaml"
+        },
+        "rules.yaml": {
+          "url": "./app/rules.yaml"
+        },
+        "assets/icon.png": {
+          "url": "./app/assets/icon.png"
+        },
+        "app_pages/0_Accounts.py": {
+          "url": "./app/app_pages/0_Accounts.py"
+        },
+        "app_pages/1_Overview.py": {
+          "url": "./app/app_pages/1_Overview.py"
+        },
+        "app_pages/2_Transactions.py": {
+          "url": "./app/app_pages/2_Transactions.py"
+        },
+        "money/__init__.py": {
+          "url": "./app/money/__init__.py"
+        },
+        "money/account_colors.py": {
+          "url": "./app/money/account_colors.py"
+        },
+        "money/analytics.py": {
+          "url": "./app/money/analytics.py"
+        },
+        "money/balances.py": {
+          "url": "./app/money/balances.py"
+        },
+        "money/categories.py": {
+          "url": "./app/money/categories.py"
+        },
+        "money/charts.py": {
+          "url": "./app/money/charts.py"
+        },
+        "money/db.py": {
+          "url": "./app/money/db.py"
+        },
+        "money/import_wf.py": {
+          "url": "./app/money/import_wf.py"
+        },
+        "money/plaid_categories.py": {
+          "url": "./app/money/plaid_categories.py"
+        },
+        "money/plaid_client.py": {
+          "url": "./app/money/plaid_client.py"
+        },
+        "money/plaid_demo.py": {
+          "url": "./app/money/plaid_demo.py"
+        },
+        "money/plaid_link.py": {
+          "url": "./app/money/plaid_link.py"
+        },
+        "money/plaid_sync.py": {
+          "url": "./app/money/plaid_sync.py"
+        },
+        "money/plaid_ui.py": {
+          "url": "./app/money/plaid_ui.py"
+        },
+        "money/rules.py": {
+          "url": "./app/money/rules.py"
+        },
+        "money/theme.py": {
+          "url": "./app/money/theme.py"
+        },
+        "money/totals.py": {
+          "url": "./app/money/totals.py"
+        },
+        "money/transfers.py": {
+          "url": "./app/money/transfers.py"
+        },
+        "money/views.py": {
+          "url": "./app/money/views.py"
+        },
+        "money/workspace.py": {
+          "url": "./app/money/workspace.py"
+        },
+        "demo/demo_balances.csv": {
+          "url": "./app/demo/demo_balances.csv"
+        },
+        "demo/demo_checking.csv": {
+          "url": "./app/demo/demo_checking.csv"
+        },
+        "demo/demo_credit.csv": {
+          "url": "./app/demo/demo_credit.csv"
+        },
+        "demo/demo_savings.csv": {
+          "url": "./app/demo/demo_savings.csv"
+        },
+        "demo/generate.py": {
+          "url": "./app/demo/generate.py"
+        },
+        "demo.db": {
+          "url": "./app/demo.db"
+        }
+      },
+      "env": {
+        "MONEY_DB": "/home/pyodide/demo.db",
+        "MONEY_DEMO": "1",
+        "MONEY_ENV": "/home/pyodide/no-env",
+        "MONEY_RULES": "/home/pyodide/no-rules.yaml",
+        "PYTHONUTF8": "1"
+      },
+      "streamlitConfig": {
+        "client.toolbarMode": "minimal",
+        "browser.gatherUsageStats": false,
+        "theme.base": "dark",
+        "theme.primaryColor": "#f6b3c5",
+        "theme.backgroundColor": "#0d0d0f",
+        "theme.secondaryBackgroundColor": "#17171a",
+        "theme.textColor": "#c9c9cf",
+        "theme.linkColor": "#f6b3c5",
+        "theme.borderColor": "#2a2a2f",
+        "theme.baseRadius": "6px",
+        "theme.font": "Segoe UI, system-ui, sans-serif",
+        "theme.chartCategoricalColors": [
+          "#f6b3c5",
+          "#c3a9ec",
+          "#b6cfa6",
+          "#f3c7a5",
+          "#a8d8c0",
+          "#a3c4f3",
+          "#d98ba1"
+        ],
+        "theme.blueColor": "#c3a9ec",
+        "theme.greenColor": "#b6cfa6",
+        "theme.redColor": "#f05a64",
+        "theme.yellowColor": "#e8d3a0",
+        "theme.orangeColor": "#e6b673",
+        "theme.violetColor": "#c3a9ec",
+        "theme.sidebar.backgroundColor": "#0d0d0f"
+      }
+    }, document.getElementById("root"));
+  </script>
+</body>
+</html>

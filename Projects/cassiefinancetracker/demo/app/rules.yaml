@@ -1,0 +1,112 @@
+# General category rules: merchant names only, nothing personal. Your own rules (landlord,
+# roommates, family) go in rules.local.yaml, which is gitignored and checked before this file.
+# Rules you "Remember" on the Transactions page are checked before both.
+#
+# First match wins. Each rule:
+#   match: text     the description contains this (case and spacing don't matter)
+#   regex: pattern  or a regular expression instead
+#   category: ...   one of the names in categories.yaml
+#   direction: in | out   optional: only money coming in, or only money going out
+rules:
+  # Investments: money sent is Investing; money coming back is a transfer (left out of totals).
+  - {match: EDWARD JONES, direction: out, category: Investing}
+  - {match: EDWARD JONES, direction: in, category: Transfer}
+  - {match: FIDELITY INVESTM, direction: out, category: Investing}
+  - {match: FIDELITY INVESTM, direction: in, category: Transfer}
+
+  # Housing
+  - {regex: '\bRENT\b', category: Rent}
+  - {match: PGANDE, category: Utilities}
+  - {match: COMCAST, category: Utilities}
+  - {match: XFINITY, category: Utilities}
+
+  # Income
+  - {match: IRS TREAS, category: Income}
+  - {match: TAX REF, category: Income}
+  - {match: FRANCHISE TAX BD, category: Income}
+  - {match: INTEREST PAYMENT, direction: in, category: Income}
+
+  # Fees
+  - {match: MONTHLY SERVICE FEE, category: Fees & Interest}
+  - {match: ATM TRANSACTION FEE, category: Fees & Interest}
+
+  # Subscriptions (before the general DoorDash rule below: DashPass is a subscription)
+  - {match: DOORDASHDASHPA, category: Subscriptions}
+  - {match: APPLE.COM/BILL, category: Subscriptions}
+  - {match: SPOTIFY, category: Subscriptions}
+  - {match: NETFLIX, category: Subscriptions}
+  - {match: PRIME VIDEO, category: Subscriptions}
+  - {match: MICROSOFT*, category: Subscriptions}
+  - {match: ANTHROPIC, category: Subscriptions}
+
+  # Health and fitness
+  - {match: 24 HOUR FITNESS, category: Health}
+  - {match: GYM, category: Health}
+  - {match: CVS/PHARMACY, category: Health}
+
+  # Groceries
+  - {match: SAFEWAY, category: Groceries}
+  - {match: TRADER JOE, category: Groceries}
+  - {match: COSTCO, category: Groceries}
+  - {match: "LUCKY #", category: Groceries}
+  - {match: WHOLE FOODS, category: Groceries}
+  - {match: 7-ELEVEN, category: Groceries}
+
+  # Dining
+  - {match: DOORDASH, category: Dining}
+  - {match: UBER EATS, category: Dining}
+  - {match: "TST*", category: Dining}
+  - {match: TAQUERIA, category: Dining}
+  - {match: IN-N-OUT, category: Dining}
+  - {match: PANDA EXPRESS, category: Dining}
+  - {match: DOMINOS, category: Dining}
+  - {match: CHIPOTLE, category: Dining}
+  - {match: CHICK-FIL-A, category: Dining}
+  - {match: TACO BELL, category: Dining}
+  - {match: STARBUCKS, category: Dining}
+  - {match: "PEET'S", category: Dining}
+  - {match: COFFEE, category: Dining}
+  - {match: COOKIE, category: Dining}
+  - {match: RESTAURA, category: Dining}
+
+  # Transportation
+  - {match: APCO GASOLINE, category: Transportation}
+  - {match: SHELL OIL, category: Transportation}
+  - {match: CHEVRON, category: Transportation}
+  - {match: ARCO, category: Transportation}
+  - {match: TEXACO, category: Transportation}
+  - {match: ROTTEN ROBBIE, category: Transportation}
+  - {regex: '\b76\b', category: Transportation}
+  - {match: PARKING, category: Transportation}
+  - {match: PRKING, category: Transportation}
+  - {match: IMPARK, category: Transportation}
+  - {match: LYFT, category: Transportation}
+  - {match: UBER, category: Transportation}
+  - {match: CAR WASH, category: Transportation}
+
+  # Shopping
+  - {match: AMAZON, category: Shopping}
+  - {match: TARGET, category: Shopping}
+  - {match: NORDSTROM, category: Shopping}
+  - {match: ZARA, category: Shopping}
+  - {match: BANANAREPUBLIC, category: Shopping}
+  - {match: BR FACTORY, category: Shopping}
+  - {match: HOT TOPIC, category: Shopping}
+  - {match: DOLLAR TREE, category: Shopping}
+  - {match: JOURNEYS, category: Shopping}
+
+  # Personal care
+  - {match: SEPHORA, category: Personal Care}
+  - {match: ULTA, category: Personal Care}
+  - {match: KIEHLS, category: Personal Care}
+  - {match: VAGARO, category: Personal Care}
+
+  # Entertainment
+  - {match: STEAM, category: Entertainment}
+  - {match: SHARKS ICE, category: Entertainment}
+
+  # Education
+  - {match: BKST, category: Education}
+
+  # Gifts and donations
+  - {match: DONATION, category: Gifts & Donations}
