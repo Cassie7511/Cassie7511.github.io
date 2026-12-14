@@ -69,8 +69,8 @@ def net_worth_figure(nw: balances.NetWorth, accounts) -> None:
     if nw.total_cents is None:
         value = "—"
         notes = [
-            "No balances yet. On the Accounts page, enter what each account held on one day "
-            "(for Edward Jones, its value); the app works out the rest from your transactions."
+            "No balances yet. Each account's balance comes in when it syncs; "
+            "see the Accounts page."
         ]
     else:
         value = fmt_money(nw.total_cents)
@@ -81,7 +81,7 @@ def net_worth_figure(nw: balances.NetWorth, accounts) -> None:
         ]
         notes = [f"as of {fmt_day(nw.as_of)}"]
         if nw.missing:
-            notes.append(f"Not counted: {names(nw.missing)} (no balance yet). Add one on the Accounts page.")
+            notes.append(f"Not counted: {names(nw.missing)} (no balance yet). It comes in with the next sync; see the Accounts page.")
     st.markdown(theme.hero_html("Net worth", value, theme.current().net_worth, notes, rows), unsafe_allow_html=True)
 
 

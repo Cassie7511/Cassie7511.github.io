@@ -6,7 +6,8 @@ Bank and credit card accounts come only through Plaid (money/plaid_ui.py: Sync n
 Connect with Plaid, and on a linked card its last sync and Reconnect); there's no CSV import and
 no import history (both removed 2026-12-03). A bank or credit card account has its balance; an
 investment account has its values instead, which come only from Plaid: there's no adding one or
-typing its value by hand (removed 2026-12-13). An older hand-added one that isn't linked keeps its
+typing its value by hand (removed 2026-12-13). A bank or credit card balance comes only from Plaid too: there's no
+Set balance form (removed 2026-12-14). An older hand-added one that isn't linked keeps its
 past values and has Connect with Plaid on its card (plaid_ui.card_connect). Once Plaid has sent what
 an investment account holds, its card has Holdings (N): a summary box and a tile per position
 (money/holdings.py).
@@ -23,7 +24,6 @@ import pandas as pd
 import streamlit as st
 
 from money import balances, db, holdings, plaid_demo, plaid_sync, plaid_ui, theme, workspace
-from money.import_wf import parse_amount
 from money.plaid_client import PlaidError
 from money.totals import fmt_day, fmt_money
 
@@ -39,14 +39,13 @@ def meta_line(text: str) -> str:
 
 
 def balance_line(account: sqlite3.Row, current: balances.Balance, linked: bool = False) -> str:
-    """The card's current balance (or value), or that there isn't one yet. An investment's value
-    only ever comes from Plaid."""
+    """The card's current balance (or value), or that there isn't one yet. Balances and values
+    only ever come from Plaid (typing one in was removed 2026-12-14)."""
     investment = account["type"] == balances.INVESTMENT
     if current.cents is None:
-        if investment:
-            return meta_line("No value yet. Plaid fills in its value each sync." if linked
-                             else "No value yet. Connect it with Plaid to bring its value in.")
-        return meta_line("No balance yet. Set one below so this account counts toward your net worth.")
+        word = "value" if investment else "balance"
+        return meta_line(f"No {word} yet. Plaid fills in its {word} each sync." if linked
+                         else f"No {word} yet. Connect it with Plaid to bring its {word} in.")
     label = "Value" if investment else ("Owed" if account["type"] == "credit" else "Balance")
     amount = fmt_money(balances.entered_cents(account["type"], current.cents))
     return (
@@ -58,43 +57,11 @@ def balance_line(account: sqlite3.Row, current: balances.Balance, linked: bool =
     )
 
 
-def balance_form(conn: sqlite3.Connection, account: sqlite3.Row, default_day: date, flash_key: str) -> None:
-    """Amount + "as of" day, for a bank or credit card account (an investment's values come only
-    from Plaid)."""
-    aid, kind, institution = account["id"], account["type"], account["institution"]
-    label = "Amount owed" if kind == "credit" else "Balance"
-    what = label.lower()
-    with st.form(f"balance-form-{aid}", clear_on_submit=True, border=False):
-        amount_col, day_col, save_col = st.columns([3, 2, 2], vertical_alignment="bottom")
-        amount = amount_col.text_input(label, key=f"balance-amount-{aid}", placeholder="1,234.56")
-        day = day_col.date_input("As of", value=default_day, key=f"balance-day-{aid}", format="MM/DD/YYYY")
-        saved = save_col.form_submit_button("Save balance", key=f"balance-save-{aid}")
-    if kind == "credit":
-        st.caption(f"What you owed at the end of that day, as {institution} shows it. "
-                   "The app works out every other day from this account's transactions.")
-    else:
-        st.caption(f"The balance {institution} shows at the end of that day. "
-                   "The app works out every other day from this account's transactions.")
-    if not saved:
-        return
-    if not amount.strip():
-        theme.callout(f"Type the {what} first.", "error")
-        return
-    try:
-        cents = parse_amount(amount)
-    except ValueError:
-        theme.callout(f"Not an amount: {amount}. Type it like 1,234.56.", "error")
-        return
-    db.set_balance(conn, aid, day, balances.stored_cents(kind, cents))
-    theme.set_flash(flash_key, f"Saved {fmt_money(cents)} as the {what} on {fmt_day(day)}.")
-    st.rerun()
-
-
 def entered_values(
     conn: sqlite3.Connection, account: sqlite3.Row, own: list[balances.Snapshot], flash_key: str,
     limit: int | None = None,
 ) -> None:
-    """The account's snapshots (typed in, or Plaid's), newest first, each with Delete; only the
+    """The account's snapshots (Plaid's, or older ones typed in by hand), newest first, each with Delete; only the
     newest `limit` of them when given."""
     for snap in sorted(own, key=lambda s: s.as_of, reverse=True)[:limit]:
         info, action = st.columns([6, 1], vertical_alignment="center")
@@ -282,13 +249,11 @@ def account_card(
                     entered_values(conn, account, own, flash_key, LATEST if linked else None)
             return
 
-        last = date.fromisoformat(summary["last_date"]) if summary else date.today()
-        with st.expander("Set balance"):
-            balance_form(conn, account, last, flash_key)
-            if own:
-                note = ("Latest balances. Plaid adds one each sync, and the newest one is used." if linked
-                        else "Balances you entered. The newest one is used.")
-                st.markdown(meta_line(note), unsafe_allow_html=True)
+        if own:
+            with st.expander(f"Past balances ({len(own)})"):
+                if linked:
+                    st.markdown(meta_line("Latest balances. Plaid adds one each sync, and the newest one is used."),
+                                unsafe_allow_html=True)
                 entered_values(conn, account, own, flash_key, LATEST if linked else None)
 
 
