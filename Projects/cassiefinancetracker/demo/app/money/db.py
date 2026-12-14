@@ -108,13 +108,15 @@ CREATE TABLE IF NOT EXISTS plaid_accounts (
 
 -- Plaid's pending transactions of linked accounts, kept apart from `transactions` until they post
 -- (a posted row then takes the pending one's place). Checking and savings balances count them
--- (money/balances.py); nothing else does. Since 2026-12-14.
+-- (money/balances.py), and the Overview's totals (money/pending.py). Since 2026-12-14.
 CREATE TABLE IF NOT EXISTS plaid_pending (
     transaction_id TEXT PRIMARY KEY,                -- Plaid's, without the plaid: prefix
     account_id     INTEGER NOT NULL REFERENCES accounts(id),
     date           TEXT NOT NULL,                   -- ISO YYYY-MM-DD
     amount_cents   INTEGER NOT NULL,                -- our sign: money in positive
-    description    TEXT NOT NULL
+    description    TEXT NOT NULL,
+    plaid_category   TEXT,                          -- as transactions' (money/pending.py files the row by it)
+    plaid_confidence TEXT
 );
 
 CREATE TABLE IF NOT EXISTS investment_deposits (   -- money into or out of an investment account, from Plaid
@@ -220,6 +222,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
         },
         "rules": {"direction": "TEXT NOT NULL DEFAULT 'any' CHECK (direction IN ('any','in','out'))"},
         "plaid_items": {"deposits_through": "TEXT"},
+        "plaid_pending": {"plaid_category": "TEXT", "plaid_confidence": "TEXT"},
         "holdings": {
             "security_key": "TEXT", "security_type": "TEXT", "price": "REAL", "price_as_of": "TEXT",
             "cost_basis_cents": "INTEGER", "source": "TEXT",

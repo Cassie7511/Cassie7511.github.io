@@ -2,7 +2,8 @@
 investments' value for a month or a longer period (3, 6 or 12 months, or all time), plus what the
 money was made of and how it moved: savings rate and other stats, the portfolio (its value against
 your deposits, then what it holds: a summary box and a tile per position), a breakdown (donut or bars),
-recurring charges, then top merchants (collapsed)."""
+recurring charges, then top merchants (collapsed). Pending transactions count in the totals and charts
+from the day Plaid sees them (money/pending.py), and in net worth through the balances, once."""
 
 from contextlib import closing
 from datetime import date
@@ -10,7 +11,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from money import analytics, balances, db, holdings, plaid_sync, rules, theme
+from money import analytics, balances, db, holdings, pending as pending_rows, plaid_sync, rules, theme
 from money.categories import load_categories
 from money.charts import (
     breakdown_bars,
@@ -346,6 +347,7 @@ with closing(db.connect()) as conn:  # the accounts the user hid are left out of
         rule_list = rules.load_rules(conn, cats)
     except ValueError:
         rule_list = []  # `problem` already names the broken rule
+    waiting = pending_rows.load_pending(conn, rule_list, cats, include_hidden=False)
 if problem:
     theme.callout(problem, "error")
 
@@ -357,6 +359,8 @@ flows = flows[~flows["account_id"].isin(hidden)]
 
 if accounts:
     net_worth_figure(balances.net_worth(accounts, snapshots, df, pending), accounts)
+# From here on, the pending rows count too (after net worth: its balances count them already).
+df = pending_rows.with_pending(df, waiting)
 
 if df.empty:
     theme.callout(EMPTY)
@@ -405,6 +409,10 @@ for label, key in TILES:
         period_start = (pd.Period(window.index[0], freq="M") - 1).end_time.date()
         tiles.append(investment_gains_tile(accounts, snapshots, flows, period_start, period_end))
 st.markdown(theme.kpi_row(tiles), unsafe_allow_html=True)
+in_window = int(waiting["date"].dt.strftime("%Y-%m").isin(list(window.index)).sum()) if not waiting.empty else 0
+if in_window:
+    st.caption(f"Includes {in_window} pending transaction{'s' if in_window != 1 else ''}, counted on the day "
+               "Plaid saw them until the bank posts them.")
 
 tx = analytics.classified(df, cats)
 window_months = list(window.index)

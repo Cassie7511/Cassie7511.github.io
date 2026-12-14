@@ -322,11 +322,11 @@ def _store_pending(conn: sqlite3.Connection, txns: Iterable[dict], links: dict[s
             link = links.get(txn["account_id"])
             if link is None:
                 continue
-            _, day, amount, description, _, _ = _row(txn)
+            _, day, amount, description, category, confidence = _row(txn)
             conn.execute(
-                "INSERT OR REPLACE INTO plaid_pending (transaction_id, account_id, date, amount_cents, description)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (txn["transaction_id"], link.account_id, day.isoformat(), amount, description),
+                "INSERT OR REPLACE INTO plaid_pending (transaction_id, account_id, date, amount_cents, description,"
+                " plaid_category, plaid_confidence) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (txn["transaction_id"], link.account_id, day.isoformat(), amount, description, category, confidence),
             )
         else:
             gone = [txn["transaction_id"]] + ([txn["pending_transaction_id"]] if txn.get("pending_transaction_id") else [])
