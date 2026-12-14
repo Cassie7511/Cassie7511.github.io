@@ -185,9 +185,12 @@ CATEGORICAL = _categorical(_p)
 OTHER = _p["muted"]  # a breakdown's folded tail, "Other"
 FONT_STACK = '"Segoe UI", system-ui, sans-serif'
 # The site's code font, as the web demo's loading screen uses it (tools/build_web_demo.py's #loading).
-# The app loads no web fonts (nothing leaves the PC but Plaid's calls), so where IBM Plex Mono isn't
-# installed this is Consolas.
-MONO_STACK = '"IBM Plex Mono", Consolas, monospace'
+# The app serves its own copy (static/fonts, .streamlit/config.toml's enableStaticServing) under a
+# name of its own, so nothing is fetched from elsewhere; the web demo, which can't serve static/,
+# gets IBM Plex Mono from its page instead, the next name in the stack.
+MONO_FONT = "NS Plex Mono"
+MONO_FONT_URL = "/app/static/fonts/ibm-plex-mono-latin-400.woff2"
+MONO_STACK = f'"{MONO_FONT}", "IBM Plex Mono", Consolas, monospace'
 
 
 def _callout_colors(p: dict[str, str]) -> dict[str, str]:
@@ -213,6 +216,8 @@ ACCOUNT_KEY = "my-account"  # app.py's My account placeholder, placed like the t
 # never leak outside the app or collide with Streamlit's own class names.
 _CSS = Template(
     """
+@font-face { font-family: "$mono_font"; src: url("$mono_url") format("woff2"); font-weight: 400;
+  font-style: normal; font-display: swap; }
 .stApp { font-family: $font; line-height: 1.6; }
 .stApp h1 { font-size: 2.2rem; font-weight: 300; color: $pink; letter-spacing: 0; }
 .stApp h2 { font-size: 1.2rem; font-weight: 600; color: $pink; letter-spacing: 0; }
@@ -511,7 +516,7 @@ EASE = "0.25s cubic-bezier(0.22, 1, 0.36, 1)"
 
 
 def _css(p: dict[str, str]) -> str:
-    return _CSS.substitute(**p, ease=EASE, font=FONT_STACK, rail=SIDEBAR_RAIL, sidebar_open=SIDEBAR_OPEN,
+    return _CSS.substitute(**p, ease=EASE, font=FONT_STACK, mono_font=MONO_FONT, mono_url=MONO_FONT_URL, rail=SIDEBAR_RAIL, sidebar_open=SIDEBAR_OPEN,
                            sidebar_shadow=_sidebar_shadow(p), toggle=THEME_TOGGLE_KEY,
                            account=ACCOUNT_KEY)
 
