@@ -1,7 +1,7 @@
 """Overview: net worth today, then income, rent & utilities, spending, money invested and the
 investments' value for a month or a longer period (3, 6 or 12 months, or all time), plus what the
 money was made of and how it moved: savings rate and other stats, the portfolio (its value against
-your deposits, then what it holds: a summary box and a tile per position), a breakdown (donut or bars),
+your deposits, then what it holds: a summary box and a tile per position), a breakdown (donut or bars, and a table of the transactions behind it),
 recurring charges, then top merchants (collapsed). Pending transactions count in the totals and charts
 from the day Plaid sees them (money/pending.py), and in net worth through the balances, once."""
 
@@ -50,6 +50,8 @@ ALL = 0  # the Account picker's All: not None, which Streamlit treats as an empt
 PICK = "portfolio_pick"  # the Portfolio's Account pick (an account id, or ALL), for the browser session
 RECURRING_SHOWN = 6  # recurring tiles before "Show N more" (the user's call 2026-12-13)
 PICKER_WIDTH = 320  # px: the Account picker is about as wide as the value box under it, not the page
+ITEMS_HEIGHT = 300  # px: the Breakdown's transactions table scrolls past this, about as tall as the donut
+ITEMS_TITLE = {"Income by source": "Income", "Rent & utilities": "Payments"}  # the table's title; else Purchases
 
 
 def remember_period(period: str) -> None:
@@ -259,13 +261,52 @@ def breakdown_alt(b: analytics.Breakdown, when: str) -> str:
     return f"{b.name}, {when}: {fmt_money(b.total_cents)} {b.total_label}. {parts}."
 
 
+def breakdown_items_table(name: str, tx: pd.DataFrame, months: list[str]) -> None:
+    """Under the Breakdown's picker (the user's call 2026-12-14): every transaction behind it, in a
+    table that scrolls under a title, with a dropdown beside it for newest first or biggest first. The dates and amounts are real dates and
+    numbers, so clicking a column's header sorts it right too."""
+    items = analytics.breakdown_items(name, tx, months)
+    if items.empty:
+        return
+    biggest = "Largest" if name == "Income by source" else "Most expensive"
+    head = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center",
+                        key=f"{BREAKDOWN_KEY}_items_head")  # theme.css makes its title smaller than the header
+    head.subheader(ITEMS_TITLE.get(name, "Purchases"), anchor=False)
+    order = head.selectbox(
+        "Sort by", analytics.ITEM_ORDERS, index=0, key=f"{BREAKDOWN_KEY}_order",
+        format_func=lambda o: "Recent" if o == "recent" else biggest, label_visibility="collapsed",
+        width=200,  # fits "Most expensive" without cutting it off
+    ) or "recent"
+    items = analytics.breakdown_items(name, tx, months, order)
+    st.dataframe(
+        pd.DataFrame({
+            "Date": items["date"].dt.date,
+            "Merchant": items["merchant"],
+            "Amount": items["amount_cents"] / 100,  # before Category: it's the one to keep in sight when narrow
+            "Category": items["category"],
+        }),
+        hide_index=True,
+        width="stretch",
+        height=ITEMS_HEIGHT,
+        key=f"{BREAKDOWN_KEY}_items",
+        column_config={
+            "Date": st.column_config.DateColumn("Date", format="MMM D, YYYY"),
+            "Amount": st.column_config.NumberColumn("Amount", format="dollar"),
+        },
+    )
+    count = len(items)
+    st.caption(f"{count} transaction{'s' if count != 1 else ''}")
+
+
 def breakdown_panel(tx: pd.DataFrame, cats, months: list[str], when: str) -> None:
-    """The one Breakdown (the user's call 2026-12-13; it was two panels side by side): the picker
-    and the Donut | Bars toggle in a narrow column beside the chart, which stack above it on a
-    phone."""
-    controls, chart = st.columns([1, 2], gap="large")
-    name = controls.selectbox("Breakdown", analytics.BREAKDOWNS, index=0, key=BREAKDOWN_KEY, label_visibility="collapsed")
-    form = controls.segmented_control(
+    """The one Breakdown (the user's call 2026-12-13; it was two panels side by side): its
+    transactions table on the left, and on the right the picker and the Donut | Bars toggle in a
+    row above the chart (the user's call 2026-12-14). On a phone the columns stack, table first."""
+    table, chart = st.columns([2, 3], gap="large")
+    pickers = chart.container(horizontal=True, vertical_alignment="center")
+    name = pickers.selectbox("Breakdown", analytics.BREAKDOWNS, index=0, key=BREAKDOWN_KEY,
+                             label_visibility="collapsed", width=260)
+    form = pickers.segmented_control(
         "Chart", CHART_FORMS, default="Donut", required=True, key=f"{BREAKDOWN_KEY}_chart",
         label_visibility="collapsed",
     ) or "Donut"
@@ -274,7 +315,9 @@ def breakdown_panel(tx: pd.DataFrame, cats, months: list[str], when: str) -> Non
     if not b.is_empty and form == "Donut" and (b.rows["amount_cents"] < 0).any():
         notes.append("A part below zero (more came back than went out) can't be a slice; Bars shows it.")
     for note in notes:
-        controls.caption(note)
+        chart.caption(note)
+    with table:
+        breakdown_items_table(name, tx, months)
     with chart:
         if b.is_empty:
             theme.callout(b.empty)

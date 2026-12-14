@@ -15,7 +15,14 @@ from money.theme import DARK_PALETTE as _p
 
 SIGNED_IN = "signed_in"  # session state: True once signed in
 
-CSS = f"""
+# Every rule below holds only while the screen's own elements are on the page. After Sign in,
+# Streamlit keeps this CSS's element until the dashboard's whole run (the launch sync included) has
+# finished, and unscoped it squeezed the dashboard into the login's column, sidebar hidden
+# (2026-12-14). The keys are the two forms' buttons (_create, _sign_in); CSS nesting puts each rule
+# under the scope.
+SCOPE = "body:has(.st-key-login-submit, .st-key-login-set, .ns-login-error)"
+
+CSS = f"""{SCOPE} {{
 .stApp {{ background: {_p["surface"]}; }}
 [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stSidebar"],
 [data-testid="stSidebarCollapsedControl"], [data-testid="InputInstructions"] {{ display: none; }}
@@ -37,6 +44,7 @@ CSS = f"""
 [data-testid="stFormSubmitButton"] button:hover {{ background: {_p["pinkDim"]}; border-color: {_p["pinkDim"]}; color: {_p["bg"]}; }}
 [data-testid="stFormSubmitButton"] button p {{ color: {_p["bg"]}; }}
 .ns-login-error {{ color: {_p["pink"]}; font-size: 0.9rem; margin-top: 4px; }}
+}}
 """
 
 

@@ -222,6 +222,8 @@ _CSS = Template(
 .stApp h1 { font-size: 2.2rem; font-weight: 300; color: $pink; letter-spacing: 0; }
 .stApp h2 { font-size: 1.2rem; font-weight: 600; color: $pink; letter-spacing: 0; }
 .stApp h3 { color: $pink; letter-spacing: 0; }
+/* The Breakdown's table title (Purchases): a step below the section's own header. */
+.stApp .st-key-breakdown_items_head h3 { font-size: 1rem; font-weight: 600; padding: 0; }
 .stApp [data-testid="stNavSectionHeader"] p { color: $pink; }
 /* A section title (Dashboard, Data) collapses its section on a click in Streamlit 1.67, and its pages
    stop rendering: in the rail that empties it with nothing to show why. So an open section's title

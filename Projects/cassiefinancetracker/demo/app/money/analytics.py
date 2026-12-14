@@ -281,6 +281,29 @@ def breakdown(name: str, tx: pd.DataFrame, cats: Categories, months: list[str]) 
     return _BREAKDOWNS[name](tx, cats, months)
 
 
+ITEM_COLUMNS = ["date", "merchant", "category", "account", "amount_cents"]
+ITEM_ORDERS = ("recent", "largest")
+
+
+def breakdown_items(name: str, tx: pd.DataFrame, months: list[str], order: str = "recent") -> pd.DataFrame:
+    """The transactions behind a breakdown (ITEM_COLUMNS), each one's amount the way the breakdown
+    counts it: what went out for spending and rent & utilities (a refund or a roommate's payback is
+    negative), what came in for income. "recent" puts the newest first, "largest" the biggest."""
+    if name == "Income by source":
+        rows = tx[(tx["kind"] == "income") & tx["month"].isin(months)].copy()
+    elif name == "Rent & utilities":
+        rows = tx[(tx["kind"] == "housing") & tx["month"].isin(months)].copy()
+        rows["amount_cents"] = -rows["amount_cents"]
+    else:
+        rows = _spending(tx, months)
+        rows["amount_cents"] = rows["cost"]
+    keys = ["date", "amount_cents"] if order == "recent" else ["amount_cents", "date"]
+    rows = rows.sort_values([*keys, "merchant"], ascending=[False, False, True], kind="stable")
+    out = rows[ITEM_COLUMNS].reset_index(drop=True)
+    out["amount_cents"] = out["amount_cents"].astype("int64")
+    return out
+
+
 # --- extra KPIs --------------------------------------------------------------------------------
 
 
