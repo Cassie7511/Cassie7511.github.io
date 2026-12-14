@@ -51,6 +51,9 @@ PICK = "portfolio_pick"  # the Portfolio's Account pick (an account id, or ALL),
 RECURRING_SHOWN = 6  # recurring tiles before "Show N more" (the user's call 2026-12-13)
 PICKER_WIDTH = 320  # px: the Account picker is about as wide as the value box under it, not the page
 ITEMS_HEIGHT = 300  # px: the Breakdown's transactions table scrolls past this, about as tall as the donut
+PART_CLICKS = "breakdown_part_clicks"  # bumped per click on a chart part: the chart's key, so it starts unselected
+PART_HEIGHT = 420  # px: the part popup's table scrolls past this
+CHART_TITLE = "Totals"  # the Breakdown chart's title, beside Purchases: the sums, not the rows
 ITEMS_TITLE = {"Income by source": "Income", "Rent & utilities": "Payments"}  # the table's title; else Purchases
 
 
@@ -278,6 +281,16 @@ def breakdown_items_table(name: str, tx: pd.DataFrame, months: list[str]) -> Non
         width=200,  # fits "Most expensive" without cutting it off
     ) or "recent"
     items = analytics.breakdown_items(name, tx, months, order)
+    items_dataframe(items, key=f"{BREAKDOWN_KEY}_items", height=ITEMS_HEIGHT)
+    st.caption(transactions_count(items))
+
+
+def transactions_count(items: pd.DataFrame) -> str:
+    return f"{len(items)} transaction{'s' if len(items) != 1 else ''}"
+
+
+def items_dataframe(items: pd.DataFrame, key: str, height: int | str = "auto") -> None:
+    """breakdown_items' rows as a table: real dates and numbers, so a header click sorts them right."""
     st.dataframe(
         pd.DataFrame({
             "Date": items["date"].dt.date,
@@ -287,15 +300,42 @@ def breakdown_items_table(name: str, tx: pd.DataFrame, months: list[str]) -> Non
         }),
         hide_index=True,
         width="stretch",
-        height=ITEMS_HEIGHT,
-        key=f"{BREAKDOWN_KEY}_items",
+        height=height,
+        key=key,
         column_config={
             "Date": st.column_config.DateColumn("Date", format="MMM D, YYYY"),
             "Amount": st.column_config.NumberColumn("Amount", format="dollar"),
         },
     )
-    count = len(items)
-    st.caption(f"{count} transaction{'s' if count != 1 else ''}")
+
+
+def show_part(b: analytics.Breakdown, label: str, tx: pd.DataFrame, cats, months: list[str], when: str) -> None:
+    """A popup of the transactions behind one part of the Breakdown chart (the user's call
+    2026-12-14: click a slice or a bar), biggest first."""
+    items = analytics.part_items(b, label, tx, cats, months)
+
+    def body() -> None:
+        total = int(items["amount_cents"].sum())
+        st.caption(f"{when} · {transactions_count(items)} · {fmt_money(total)}")
+        items_dataframe(items, key=f"{BREAKDOWN_KEY}_part_items", height=min(PART_HEIGHT, 38 + 35 * max(len(items), 1)))
+
+    st.dialog(label, width="large")(body)()
+
+
+def clicked_part(event, rows: pd.DataFrame) -> str | None:
+    """The label of the chart part a click picked (`rows`: the chart's parts, in drawing order)."""
+    points = (event or {}).get("selection", {}).get("points", []) if event else []
+    if not points:
+        return None
+    point = points[0]
+    data = point.get("customdata")
+    if isinstance(data, (list, tuple)) and data and isinstance(data[-1], (int, float)):
+        index = data[-1]  # the donut's click targets carry their slice's row (charts._donut_targets); JSON may make it 2.0
+    else:
+        index = point.get("point_index", point.get("point_number"))  # a bar: its row
+    if index is None or not 0 <= int(index) < len(rows):
+        return None
+    return str(rows["label"].iloc[int(index)])
 
 
 def breakdown_panel(tx: pd.DataFrame, cats, months: list[str], when: str) -> None:
@@ -303,7 +343,11 @@ def breakdown_panel(tx: pd.DataFrame, cats, months: list[str], when: str) -> Non
     transactions table on the left, and on the right the picker and the Donut | Bars toggle in a
     row above the chart (the user's call 2026-12-14). On a phone the columns stack, table first."""
     table, chart = st.columns([2, 3], gap="large")
-    pickers = chart.container(horizontal=True, vertical_alignment="center")
+    # A title row like the table's (Purchases), its controls on the right (the user's call 2026-12-14).
+    head = chart.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center",
+                           key=f"{BREAKDOWN_KEY}_chart_head")
+    head.subheader(CHART_TITLE, anchor=False)
+    pickers = head.container(horizontal=True, vertical_alignment="center", width="content")
     name = pickers.selectbox("Breakdown", analytics.BREAKDOWNS, index=0, key=BREAKDOWN_KEY,
                              label_visibility="collapsed", width=260)
     form = pickers.segmented_control(
@@ -321,11 +365,21 @@ def breakdown_panel(tx: pd.DataFrame, cats, months: list[str], when: str) -> Non
     with chart:
         if b.is_empty:
             theme.callout(b.empty)
-        else:
-            show_chart(
-                donut_chart(b) if form == "Donut" else breakdown_bars(b), breakdown_alt(b, when),
-                key=f"{BREAKDOWN_KEY}_figure",
-            )
+            return
+        # A click selects a part; its popup opens once, and the chart comes back with a fresh key
+        # (no selection) on the next run, so the popup doesn't reopen and the same part clicks again.
+        clicks = st.session_state.get(PART_CLICKS, 0)
+        event = st.plotly_chart(
+            donut_chart(b) if form == "Donut" else breakdown_bars(b), theme=None, width="stretch",
+            config=CHART_CONFIG, alt=breakdown_alt(b, when), key=f"{BREAKDOWN_KEY}_figure_{clicks}",
+            on_select="rerun", selection_mode="points",
+        )
+        drawn = b.rows[b.rows["amount_cents"] > 0] if form == "Donut" else b.rows  # what charts.py draws
+        label = clicked_part(event, drawn)
+        if label is not None:
+            st.session_state[PART_CLICKS] = clicks + 1
+            show_part(b, label, tx, cats, months, when)
+        chart.caption("Click a part to see its transactions.")
 
 
 theme.register_plotly_template()  # app.py applies the theme; this is for the charts when the page runs alone (tests)

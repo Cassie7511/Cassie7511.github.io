@@ -95,7 +95,7 @@ def donut_chart(b: Breakdown) -> go.Figure:
         go.Pie(
             labels=labels,
             values=[int(a) / 100 for a in rows["amount_cents"]],
-            hole=0.62,
+            hole=DONUT_HOLE,
             sort=False,
             direction="clockwise",
             domain=dict(x=[0, 1], y=list(DONUT_Y)),
@@ -109,10 +109,10 @@ def donut_chart(b: Breakdown) -> go.Figure:
             textposition="inside",
             insidetextorientation="horizontal",
             textfont=dict(color=p["bg"], size=12),
-            customdata=[_hover_name(str(l), str(d)) for l, d in zip(rows["label"], rows["detail"])],
-            hovertemplate="%{customdata}<br>$%{value:,.2f} · %{percent}<extra></extra>",
+            hoverinfo="skip",  # the click targets below carry the hover
         )
     )
+    fig.add_trace(_donut_targets(rows, drawn))
     fig.add_annotation(
         text=(
             f"<span style='font-size:17px;color:{p['white']}'>{fmt_money(b.total_cents)}</span>"
@@ -134,8 +134,45 @@ def donut_chart(b: Breakdown) -> go.Figure:
             orientation="v", x=0.5, xanchor="center", y=DONUT_Y[0] - 0.05, yanchor="top", font=dict(size=12)
         ),
         uniformtext=dict(minsize=11, mode="hide"),  # a percent that doesn't fit its slice is hidden, not clipped
+        # The click targets' axes: a square from -1 to 1 over the pie's domain, so (x, y) = (sin, cos)
+        # of an angle lands on the ring the way the pie draws it.
+        xaxis=dict(domain=[0, 1], range=[-1, 1], visible=False, fixedrange=True, constrain="domain"),
+        yaxis=dict(domain=list(DONUT_Y), range=[-1, 1], visible=False, fixedrange=True, constrain="domain",
+                   scaleanchor="x", scaleratio=1),
+        hovermode="closest",
     )
     return fig
+
+
+DONUT_HOLE = 0.62
+TARGET_STEP = 6  # degrees between click targets along the ring
+
+
+def _donut_targets(rows: pd.DataFrame, drawn: int) -> go.Scatter:
+    """Invisible markers over the donut's ring, two rings of them, each carrying its slice's row
+    number last in its customdata. A pie slice can't be selected (Plotly has no selection for pies,
+    and Streamlit hears clicks only as selections), so a click lands on these instead: the
+    Overview's popup of a part's transactions. They also show the slice's hover."""
+    xs, ys, data = [], [], []
+    start = 0.0
+    for i, (label, detail, amount) in enumerate(zip(rows["label"], rows["detail"], rows["amount_cents"])):
+        span = 360 * int(amount) / drawn
+        angles = [start + span / 2] + [
+            a for a in range(int(math.ceil(start)), int(start + span), TARGET_STEP) if a > start
+        ]
+        for angle in angles:
+            for r in (DONUT_HOLE + 0.1, 0.9):
+                xs.append(r * math.sin(math.radians(angle)))  # clockwise from 12 o'clock, as the pie
+                ys.append(r * math.cos(math.radians(angle)))
+                data.append([_hover_name(str(label), str(detail)), fmt_money(int(amount)),
+                             _percent(int(amount) / drawn), i])
+        start += span
+    return go.Scatter(
+        x=xs, y=ys, mode="markers", customdata=data, showlegend=False,
+        marker=dict(size=14, color="rgba(0,0,0,0)"),
+        selected=dict(marker=dict(opacity=0)), unselected=dict(marker=dict(opacity=0)),
+        hovertemplate="%{customdata[0]}<br>%{customdata[1]} · %{customdata[2]}<extra></extra>",
+    )
 
 
 def breakdown_bars(b: Breakdown) -> go.Figure:
@@ -163,6 +200,7 @@ def breakdown_bars(b: Breakdown) -> go.Figure:
             cliponaxis=False,
             customdata=[_hover_name(str(l), str(d)) for l, d in zip(rows["label"], rows["detail"])],
             hovertemplate="%{customdata}<br>$%{x:,.2f}<extra></extra>",
+            unselected=dict(marker=dict(opacity=1)),  # a click opens a part's popup; it doesn't dim the rest
         )
     )
     low, high = min([0.0, *x]), max([0.0, *x])

@@ -304,6 +304,33 @@ def breakdown_items(name: str, tx: pd.DataFrame, months: list[str], order: str =
     return out
 
 
+_PART_COLUMN = {
+    "Spending by category": "category",
+    "Spending by merchant": "merchant",
+    "Income by source": "merchant",
+    "Spending by account": "account",
+}
+
+
+def part_items(b: Breakdown, label: str, tx: pd.DataFrame, cats: Categories, months: list[str]) -> pd.DataFrame:
+    """The transactions behind one part of breakdown `b` (a row's label), biggest first, amounts as
+    breakdown_items counts them, so they add up to the part. The Other row holds everything no named
+    row does."""
+    items = breakdown_items(b.name, tx, months, "largest")
+    if b.name == "Rent & utilities":
+        if label == PAYBACK:
+            rows = tx[(tx["kind"] == "housing") & tx["month"].isin(months) & (tx["amount_cents"] > 0)]
+            rows = rows.sort_values(["amount_cents", "date"], ascending=False, kind="stable")
+            return rows[ITEM_COLUMNS].reset_index(drop=True)
+        mine = [c for c in cats.names if c in cats.housing and f"Your {c.lower()}" == label]
+        return items[items["category"].isin(mine)].reset_index(drop=True)
+    column = _PART_COLUMN[b.name]
+    named = b.rows.loc[b.rows["slot"] != OTHER_SLOT, "label"]
+    is_other = bool(((b.rows["label"] == label) & (b.rows["slot"] == OTHER_SLOT)).any())
+    picked = ~items[column].isin(named) if is_other else items[column] == label
+    return items[picked].reset_index(drop=True)
+
+
 # --- extra KPIs --------------------------------------------------------------------------------
 
 
