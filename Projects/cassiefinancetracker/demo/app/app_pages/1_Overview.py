@@ -129,24 +129,32 @@ def account_pick(accounts, snapshots) -> int | None:
     return picked if picked in names else None
 
 
-def holdings_part(held: pd.DataFrame, before: pd.DataFrame) -> None:
-    """Under the Portfolio's chart: what the picked accounts hold, from their newest holdings
-    snapshots. A summary box (value, day's gain, total gain, cash, positions), then a small tile per
-    position, the same security across accounts as one. Nothing is drawn without holdings."""
+def holdings_box(box, held: pd.DataFrame, before: pd.DataFrame, p: balances.Portfolio,
+                 extra_rows: list[tuple[str, str, str | None]]) -> bool:
+    """At the top of the Portfolio, where its value box was (the user's call, 2026-12-13): what the
+    picked accounts hold, from their newest holdings snapshots. A summary box (the portfolio's value,
+    day's gain, total gain, then `extra_rows`: the change over the range, deposits and market; cash,
+    positions) with a small tile per position beside it, the same security across accounts as one,
+    and the day they're for. When the holdings are for the chart's last day and don't add up to its
+    value, a Not itemized tile makes up the rest. False (nothing drawn) without holdings."""
     if held.empty:
-        return
-    st.subheader("Holdings")
+        return False
     positions = holdings.positions(held, before)
-    st.markdown(holdings.boxes_html(positions, holdings.summary(positions)), unsafe_allow_html=True)
-    st.caption(holdings.source_line(held))
+    same_day = set(held["as_of"]) == {p.end.isoformat()}
+    gap = holdings.not_itemized_cents(held, p.value_cents) if same_day else None
+    box.markdown(holdings.boxes_html(positions, holdings.summary(positions, p.value_cents if same_day else None),
+                                     gap, extra_rows), unsafe_allow_html=True)
+    box.caption(holdings.source_line(held))
+    return True
 
 
 def portfolio_section(accounts, snapshots, flows: pd.DataFrame, held: pd.DataFrame, before: pd.DataFrame) -> None:
-    """The investment accounts like a trading app: an Account picker (All, or one of them), a boxed
-    headline (the value, its change over the range, and how much of that was deposits versus the
-    market), a range picker of its own (it doesn't follow Show), and the chart; then what the picked
-    accounts hold (`held` and `before`: db.latest_holdings', newest and previous). `flows` is balances.deposits'; a row that's no one
-    account's counts only in All."""
+    """The investment accounts like a trading app: an Account picker (All, or one of them), what the
+    picked accounts hold (holdings_box: `held` and `before`, db.latest_holdings' newest and previous),
+    whose summary also has the value's change over the range and how much of that was deposits
+    versus the market; without holdings, a boxed headline with those instead. Then a range picker of
+    its own (it doesn't follow Show) and the chart. `flows` is balances.deposits'; a row that's no
+    one account's counts only in All."""
     if balances.portfolio(accounts, snapshots, flows, "All") is None:
         theme.callout(
             "No investment values yet. Connect an investment account, such as Edward Jones, "
@@ -174,11 +182,16 @@ def portfolio_section(accounts, snapshots, flows: pd.DataFrame, held: pd.DataFra
     else:
         change, direction = f"No change {since}", None
     deposits = f"Deposits {fmt_money(p.added_cents)}"  # net: money that came back lowers it
-    box.markdown(
-        theme.price_tile(f"{label} · {fmt_day(p.end)}", fmt_money(p.value_cents), theme.current().investment_value,
-                         change, direction, note=f"{deposits} · Market {fmt_signed(p.market_cents)}"),
-        unsafe_allow_html=True,
-    )
+    market = "up" if p.market_cents > 0 else "down" if p.market_cents < 0 else None
+    range_rows = [(f"Change ({key})", change.removesuffix(f" {since}"), direction),
+                  ("Deposits", fmt_money(p.added_cents), None), ("Market", fmt_signed(p.market_cents), market)]
+    if not holdings_box(box, held, before, p, range_rows):
+        box.markdown(
+            theme.price_tile(f"{label} · {fmt_day(p.end)}", fmt_money(p.value_cents),
+                             theme.current().investment_value, change, direction,
+                             note=f"{deposits} · Market {fmt_signed(p.market_cents)}"),
+            unsafe_allow_html=True,
+        )
     show_chart(
         portfolio_chart(p),
         f"{label}, {fmt_day(p.start)} to {fmt_day(p.end)}: value from "
@@ -198,7 +211,6 @@ def portfolio_section(accounts, snapshots, flows: pd.DataFrame, held: pd.DataFra
             width="stretch",
             column_config=money_columns("Value", "Deposits", "Market"),
         )
-    holdings_part(held, before)
 
 
 def show_chart(fig, alt: str, key: str | None = None) -> None:
