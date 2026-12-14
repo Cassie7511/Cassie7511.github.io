@@ -5,7 +5,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from money import db, plaid_demo, plaid_ui, theme, workspace
+from money import auth, db, login_ui, plaid_demo, plaid_ui, theme, workspace
 
 ICON = Path(__file__).parent / "assets" / "icon.png"  # the Night Sakura keycap with 夜 (night)
 
@@ -13,6 +13,9 @@ ICON = Path(__file__).parent / "assets" / "icon.png"  # the Night Sakura keycap 
 # Streamlit gives it, and hides its collapse and expand buttons. "auto" keeps Streamlit's own sidebar
 # closed on a narrow window, rather than opening it over the page on every load.
 st.set_page_config(page_title="Money", page_icon=str(ICON), layout="wide", initial_sidebar_state="auto")
+# The login (money/login_ui.py) before anything opens a database or syncs: off in the demo.
+if not login_ui.gate():
+    st.stop()
 # Which of data/'s databases this run uses (My real banks or Practice), before anything opens one.
 # None with MONEY_DB set: that file is the database.
 current_workspace = workspace.activate()
@@ -40,6 +43,8 @@ page = st.navigation(pages)  # draws the sidebar, so it's there while Plaid sync
 # look picked with the light/dark toggle it adds at the sidebar's bottom left (stored in the database).
 with closing(db.connect()) as conn:
     theme.apply_theme(conn)
+if auth.required():  # above the theme toggle: a placeholder for the account menu, faded, not yet a button
+    st.sidebar.button("My account", key=theme.ACCOUNT_KEY, icon=":material/account_circle:", disabled=True)
 if plaid_demo.running():  # money demo: Demo Data above everything else on every page
     st.markdown(theme.mode_banner_html("demo"), unsafe_allow_html=True)
 elif current_workspace == "practice":  # the same place in the Practice workspace: Plaid's test bank

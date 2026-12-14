@@ -202,6 +202,7 @@ def _sidebar_shadow(p: dict[str, str]) -> str:
 
 SIDEBAR_SHADOW = _sidebar_shadow(_p)
 THEME_TOGGLE_KEY = "theme-toggle"
+ACCOUNT_KEY = "my-account"  # app.py's My account placeholder, placed like the toggle and faded
 
 # Every selector starts with .stApp and every custom class with ns-, so these rules
 # never leak outside the app or collide with Streamlit's own class names.
@@ -244,17 +245,23 @@ _CSS = Template(
   /* In the rail only the icons show. The rest fades rather than going away, so nothing moves. */
   .stApp [data-testid="stNavSectionHeader"],
   .stApp [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
-  .stApp .st-key-$toggle [data-testid="stMarkdownContainer"] { opacity: 0; transition: opacity 0.15s ease; }
+  .stApp .st-key-$toggle [data-testid="stMarkdownContainer"],
+  .stApp .st-key-$account [data-testid="stMarkdownContainer"] { opacity: 0; transition: opacity 0.15s ease; }
   .stApp [data-testid="stSidebar"]:hover [data-testid="stNavSectionHeader"],
   .stApp [data-testid="stSidebar"]:hover [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
   .stApp [data-testid="stSidebar"]:hover .st-key-$toggle [data-testid="stMarkdownContainer"],
+  .stApp [data-testid="stSidebar"]:hover .st-key-$account [data-testid="stMarkdownContainer"],
   .stApp [data-testid="stSidebar"]:focus-within:has(:focus-visible) [data-testid="stNavSectionHeader"],
   .stApp [data-testid="stSidebar"]:focus-within:has(:focus-visible) [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
-  .stApp [data-testid="stSidebar"]:focus-within:has(:focus-visible) .st-key-$toggle [data-testid="stMarkdownContainer"] {
+  .stApp [data-testid="stSidebar"]:focus-within:has(:focus-visible) .st-key-$toggle [data-testid="stMarkdownContainer"],
+  .stApp [data-testid="stSidebar"]:focus-within:has(:focus-visible) .st-key-$account [data-testid="stMarkdownContainer"] {
     opacity: 1;
   }
   /* The light/dark toggle sits at the bottom left, its icon in line with the page icons above. */
   .stApp .st-key-$toggle { position: absolute; left: 0.75rem; bottom: 1rem; width: max-content; }
+  /* My account (app.py, only when there's a login) sits just above it, styled the same, faded:
+     a placeholder that doesn't open yet. */
+  .stApp .st-key-$account { position: absolute; left: 0.75rem; bottom: 3.5rem; width: max-content; }
   /* One behaviour, not two: no collapse («) or expand (») button, no drag-to-resize edge. */
   .stApp [data-testid="stSidebarCollapseButton"],
   .stApp [data-testid="stExpandSidebarButton"],
@@ -265,7 +272,8 @@ _CSS = Template(
   .stApp [data-testid="stSidebarContent"],
   .stApp [data-testid="stNavSectionHeader"],
   .stApp [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
-  .stApp .st-key-$toggle [data-testid="stMarkdownContainer"] { transition: none; }
+  .stApp .st-key-$toggle [data-testid="stMarkdownContainer"],
+  .stApp .st-key-$account [data-testid="stMarkdownContainer"] { transition: none; }
 }
 .stApp .ns-kpi {
   background: $surface; border: 1px solid $border; border-radius: 8px; padding: 18px 20px;
@@ -377,20 +385,26 @@ _CSS = Template(
 /* The light/dark toggle is quiet like a page link, not a filled button: its icon in the text colour,
    cherry blossom when pointed at. */
 .stApp .st-key-$toggle .stButton button,
-.stApp .st-key-$toggle .stButton button:hover {
+.stApp .st-key-$toggle .stButton button:hover,
+.stApp .st-key-$account .stButton button,
+.stApp .st-key-$account .stButton button:hover {
   background: transparent; border-color: transparent; padding: 0.25rem 0.5rem; width: max-content;
   justify-content: flex-start; white-space: nowrap;
 }
-.stApp .st-key-$toggle .stButton button { color: $text; }
+.stApp .st-key-$toggle .stButton button, .stApp .st-key-$account .stButton button { color: $text; }
 .stApp .st-key-$toggle .stButton button:hover,
-.stApp .st-key-$toggle .stButton button:focus-visible { color: $pink; }
+.stApp .st-key-$toggle .stButton button:focus-visible,
+.stApp .st-key-$account .stButton button:hover,
+.stApp .st-key-$account .stButton button:focus-visible { color: $pink; }
+.stApp .st-key-$account .stButton button:disabled { opacity: 0.4; cursor: default; color: $text; }
 """
 )
 
 
 def _css(p: dict[str, str]) -> str:
     return _CSS.substitute(**p, font=FONT_STACK, rail=SIDEBAR_RAIL, sidebar_open=SIDEBAR_OPEN,
-                           sidebar_shadow=_sidebar_shadow(p), toggle=THEME_TOGGLE_KEY)
+                           sidebar_shadow=_sidebar_shadow(p), toggle=THEME_TOGGLE_KEY,
+                           account=ACCOUNT_KEY)
 
 
 CSS = _css(_p)
