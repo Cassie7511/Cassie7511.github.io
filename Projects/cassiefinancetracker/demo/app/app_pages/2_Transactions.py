@@ -1,6 +1,8 @@
 """Transactions: To sort first (the rows nothing could categorize, one card per merchant: pick a
 category once and it's remembered for that merchant), then filter, fix a category or the Transfer
-flag, save, and optionally remember a category as a rule for every transaction like it."""
+flag, save, and optionally remember a category as a rule for every transaction like it. Pending
+transactions (Plaid has them; the bank hasn't posted them yet) sit above the table, read-only: the
+Overview counts them already, and once posted they move into the table (the user's call 2026-12-14)."""
 
 import hashlib
 import html
@@ -10,7 +12,7 @@ from contextlib import closing
 
 import streamlit as st
 
-from money import db, rules, sorting, theme
+from money import db, pending as pending_rows, rules, sorting, theme
 from money.categories import UNCATEGORIZED, Categories, load_categories
 from money.rules import Rule
 from money.totals import fmt_day, fmt_money, month_label
@@ -24,6 +26,42 @@ SKIPPED = "to_sort_skipped"  # cards skipped this browser session (their keys)
 HIDDEN = "to_sort_hidden"  # the whole section folded to one line, this session
 MORE = "to_sort_more"  # every card shown, not just the first few
 SHOWN = 5  # cards before "Show N more"
+
+
+PENDING_NOTE = ("Waiting for the bank to post them. The Overview counts them already; once posted they "
+                "move to the table below, where you can change their category or tick Transfer.")
+
+
+def load_waiting(conn: sqlite3.Connection, cats: Categories):
+    """The pending rows, filed as the Overview files them (pending.load_pending), hidden accounts left out."""
+    try:
+        rule_list = rules.load_rules(conn, cats)
+    except ValueError:
+        rule_list = []  # the page's error callout already names the broken rule
+    return pending_rows.load_pending(conn, rule_list, cats, include_hidden=False)
+
+
+def pending_table(waiting) -> None:
+    """The pending rows that pass the filters, read-only, under a Pending title."""
+    if waiting.empty:
+        return
+    st.subheader("Pending", anchor=False)
+    st.caption(PENDING_NOTE)
+    st.dataframe(
+        editor_frame(waiting).fillna({"category": "—"}),
+        hide_index=True,
+        width="stretch",
+        key="tx_pending",
+        column_config={
+            "date": st.column_config.DateColumn("Date", format="MMM D, YYYY"),
+            "account": st.column_config.TextColumn("Account"),
+            "merchant": st.column_config.TextColumn("Merchant", width="medium"),
+            "description": st.column_config.TextColumn("Description", width="medium"),
+            "amount": st.column_config.NumberColumn("Amount", format="dollar"),
+            "category": st.column_config.TextColumn("Category"),
+            "is_transfer": st.column_config.CheckboxColumn("Transfer"),
+        },
+    )
 
 
 def month_option(month: str | None) -> str:
@@ -203,26 +241,32 @@ with closing(db.connect()) as conn:
     if problem:
         theme.callout(problem, "error")
     df = db.load_transactions(conn, include_hidden=False)  # the accounts the user hid are left out
-    if df.empty:
+    waiting = load_waiting(conn, cats)
+    if df.empty and waiting.empty:
         theme.callout(EMPTY)
         st.page_link("app_pages/0_Accounts.py", label="Open Accounts", icon=":material/account_balance:")
         st.stop()
 
     remember_offers(conn, cats)
     to_sort(conn, cats)
-    months = sorted(df["date"].dt.strftime("%Y-%m").unique(), reverse=True)
+    months = sorted(set(df["date"].dt.strftime("%Y-%m")) | set(waiting["date"].dt.strftime("%Y-%m")), reverse=True)
 
     c_month, c_accounts, c_categories, c_search, c_toggle = st.columns(
         [1.5, 1.5, 1.5, 1.8, 1.4], vertical_alignment="bottom"
     )
     filters = Filters(
         month=c_month.selectbox("Month", [None, *months], index=1, format_func=month_option, key="tx_month"),
-        accounts=c_accounts.multiselect("Accounts", sorted(df["account"].unique()), key="tx_accounts"),
+        accounts=c_accounts.multiselect("Accounts", sorted(set(df["account"]) | set(waiting["account"])),
+                                         key="tx_accounts"),
         categories=c_categories.multiselect("Categories", [*cats.names, UNCATEGORIZED], key="tx_categories"),
         search=c_search.text_input("Search", placeholder="Search descriptions", key="tx_search"),
         show_transfers=c_toggle.toggle("Show transfers", value=True, key="tx_transfers"),
     )
 
+    waiting_shown = filter_transactions(waiting, filters)
+    pending_table(waiting_shown)
+    if not waiting_shown.empty:
+        st.subheader("Posted", anchor=False)
     filtered = filter_transactions(df, filters)
     st.caption(f"{len(filtered)} transactions. Save before changing filters.")
     if filtered.empty:
