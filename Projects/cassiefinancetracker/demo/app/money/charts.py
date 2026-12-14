@@ -35,6 +35,10 @@ HATCHES = ("", "/", "\\", "x")
 DONUT_Y = (0.44, 1.0)
 DONUT_HEIGHT = 350  # room for the donut plus a 7-row legend
 LEGEND_CHARS = 26
+# The Portfolio's date labels stay upright and apart on a phone (~250px of axis): with 12 or 13
+# month names plotly turned them sideways on top of each other.
+MAX_MONTH_TICKS = 6
+MAX_DAY_TICKS = 5
 
 
 def slot_style(slot: int) -> tuple[str, str]:
@@ -185,9 +189,10 @@ def _rgba(hex_color: str, alpha: float) -> str:
 
 def _month_ticks(start: date, end: date) -> tuple[list[pd.Timestamp], list[str]]:
     """Month names on the 15th, so a month-end value reads as the end of its own month (on the 1st,
-    Dec 31 sat under "Jan"). At most 12, with the year on the first and on each January."""
+    Dec 31 sat under "Jan"). At most 6, so they fit a phone's width upright, with the year on the
+    first and on each January."""
     months = [p for p in pd.period_range(start, end, freq="M") if start <= (p.start_time + pd.Timedelta(days=14)).date() <= end]
-    shown = months[:: max(1, math.ceil(len(months) / 12))]
+    shown = months[:: max(1, math.ceil(len(months) / MAX_MONTH_TICKS))]
     text = [
         f"{p.strftime('%b')}<br>{p.year}" if i == 0 or p.year != shown[i - 1].year else p.strftime("%b")
         for i, p in enumerate(shown)
@@ -196,10 +201,10 @@ def _month_ticks(start: date, end: date) -> tuple[list[pd.Timestamp], list[str]]
 
 
 def _day_ticks(start: date, end: date) -> tuple[list[pd.Timestamp], list[str]]:
-    """A few days, at most 7: every 1, 2, 7 or 14 days back from `end` (the latest value), named
+    """A few days, at most 5 (to fit a phone): every 1, 2, 7 or 14 days back from `end` (the latest value), named
     like "Nov 9", with the year on the first and on each new year."""
     span = (end - start).days
-    step = next((s for s in (1, 2, 7, 14) if span // s < 7), 14)
+    step = next((s for s in (1, 2, 7, 14) if span // s < MAX_DAY_TICKS), 14)
     days = [pd.Timestamp(end) - pd.Timedelta(days=k * step) for k in range(span // step + 1)][::-1]
     text = [
         f"{d:%b} {d.day}<br>{d.year}" if i == 0 or d.year != days[i - 1].year else f"{d:%b} {d.day}"
@@ -321,6 +326,7 @@ def portfolio_chart(p: Portfolio) -> go.Figure:
             tickmode="array",  # _date_ticks always names at least the latest value's day
             tickvals=tickvals,
             ticktext=ticktext,
+            tickangle=0,  # never sideways
             showgrid=False,
             showline=False,
             hoverformat="%b %-d, %Y",

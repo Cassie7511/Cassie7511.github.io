@@ -1,7 +1,7 @@
 """Overview: net worth today, then income, rent & utilities, spending, money invested and the
 investments' value for a month or a longer period (3, 6 or 12 months, or all time), plus what the
 money was made of and how it moved: savings rate and other stats, the portfolio (its value against
-your deposits, then what it holds: a summary box and a tile per position), two breakdown panels (donut or bars),
+your deposits, then what it holds: a summary box and a tile per position), a breakdown (donut or bars),
 recurring charges, then top merchants (collapsed)."""
 
 from contextlib import closing
@@ -44,7 +44,7 @@ TILES = (
 )
 CHART_CONFIG = {"displayModeBar": False}
 CHART_FORMS = ("Donut", "Bars")
-PANELS = (("left", "Spending by category"), ("right", "Spending by merchant"))
+BREAKDOWN_KEY = "breakdown"
 ALL = 0  # the Account picker's All: not None, which Streamlit treats as an empty box; account ids start at 1
 PICK = "portfolio_pick"  # the Portfolio's Account pick (an account id, or ALL), for the browser session
 RECURRING_SHOWN = 6  # recurring tiles before "Show N more" (the user's call 2026-12-13)
@@ -254,38 +254,30 @@ def breakdown_alt(b: analytics.Breakdown, when: str) -> str:
     return f"{b.name}, {when}: {fmt_money(b.total_cents)} {b.total_label}. {parts}."
 
 
-def breakdown_panel(
-    side: str, default: str, tx: pd.DataFrame, cats, months: list[str], when: str,
-    taken: str | None = None, swap_to: str | None = None,
-) -> str:
-    """One Breakdown panel; returns the breakdown it shows. `taken` is the other panel's, left out of
-    this one's list: the same breakdown twice drew two identical charts (StreamlitDuplicateElementId).
-    If the other panel just took this one's breakdown, this one swaps to `swap_to`, what that panel
-    showed before."""
-    key = f"breakdown_{side}"
-    options = [n for n in analytics.BREAKDOWNS if n != taken]
-    if st.session_state.get(key) not in options:
-        st.session_state[key] = next((n for n in (swap_to, default) if n in options), options[0])
-    pick, toggle = st.columns([3, 2], vertical_alignment="bottom")
-    name = pick.selectbox("Breakdown", options, key=key, label_visibility="collapsed")
-    st.session_state[f"{key}_shown"] = name  # for the other panel's swap on the next run
-    form = toggle.segmented_control(
-        "Chart", CHART_FORMS, default="Donut", required=True, key=f"breakdown_{side}_chart",
+def breakdown_panel(tx: pd.DataFrame, cats, months: list[str], when: str) -> None:
+    """The one Breakdown (the user's call 2026-12-13; it was two panels side by side): the picker
+    and the Donut | Bars toggle in a narrow column beside the chart, which stack above it on a
+    phone."""
+    controls, chart = st.columns([1, 2], gap="large")
+    name = controls.selectbox("Breakdown", analytics.BREAKDOWNS, index=0, key=BREAKDOWN_KEY, label_visibility="collapsed")
+    form = controls.segmented_control(
+        "Chart", CHART_FORMS, default="Donut", required=True, key=f"{BREAKDOWN_KEY}_chart",
         label_visibility="collapsed",
     ) or "Donut"
     b = analytics.breakdown(name, tx, cats, months)
-    if b.is_empty:
-        theme.callout(b.empty)
-        return name
-    show_chart(
-        donut_chart(b) if form == "Donut" else breakdown_bars(b), breakdown_alt(b, when), key=f"{key}_figure"
-    )
     notes = [b.caption] if b.caption else []
-    if form == "Donut" and (b.rows["amount_cents"] < 0).any():
+    if not b.is_empty and form == "Donut" and (b.rows["amount_cents"] < 0).any():
         notes.append("A part below zero (more came back than went out) can't be a slice; Bars shows it.")
     for note in notes:
-        st.caption(note)
-    return name
+        controls.caption(note)
+    with chart:
+        if b.is_empty:
+            theme.callout(b.empty)
+        else:
+            show_chart(
+                donut_chart(b) if form == "Donut" else breakdown_bars(b), breakdown_alt(b, when),
+                key=f"{BREAKDOWN_KEY}_figure",
+            )
 
 
 theme.register_plotly_template()  # app.py applies the theme; this is for the charts when the page runs alone (tests)
@@ -422,11 +414,7 @@ st.header("Portfolio")
 portfolio_section(accounts, snapshots, flows, held, before)
 
 st.header("Breakdown")
-left_before = st.session_state.get("breakdown_left_shown")  # what the left panel showed last run
-taken = None
-for column, (side, default) in zip(st.columns(2, gap="large"), PANELS):
-    with column:
-        taken = breakdown_panel(side, default, tx, cats, window_months, when, taken=taken, swap_to=left_before)
+breakdown_panel(tx, cats, window_months, when)
 
 chart_window = list(last_n_months(totals, end, max(12, len(window))).index)  # recurring charges look back a year
 
