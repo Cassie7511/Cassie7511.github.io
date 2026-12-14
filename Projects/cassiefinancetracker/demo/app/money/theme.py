@@ -65,12 +65,11 @@ DARK_PALETTE: dict[str, str] = {
 # links stay cherry blossom, buttons stay lavender (the VS Code light theme's deep violet), income
 # sage, and so on; "white", the brightest text on dark, is the near-black there.
 LIGHT_PALETTE: dict[str, str] = {
-    # Cream (the user's choice 2026-12-10), dialled back toward the VS Code light theme's paper
-    # (#faf8f5 / chrome #f1eeea / border #e3ded8) on 2026-12-14, still a touch warmer than it; the
-    # cards are still one step darker than the page, as that theme's chrome (the user's choice).
-    "bg": "#fbf8f1",
-    "surface": "#f3eee4",
-    "border": "#e4ddcf",
+    # The VS Code light theme's own colours (the user's choice 2026-12-14, after a cream page):
+    # its editor paper for the page, its chrome (sidebar, panels) for the cards, its border.
+    "bg": "#faf8f5",
+    "surface": "#f1eeea",
+    "border": "#e3ded8",
     "text": "#2b2b30",
     "muted": "#6b6b73",
     "white": "#141417",
@@ -232,14 +231,19 @@ _CSS = Template(
 .stApp [data-testid="stNavSectionHeader"] > div:has([data-testid="stIconMaterial"]) { display: none; }
 .stApp [data-testid="stSidebarNavLink"][aria-current="page"] p,
 .stApp [data-testid="stSidebarNavLink"][aria-current="page"] [data-testid="stIconMaterial"] { color: $pink; }
+/* money/serve.py keeps the page hidden on a dark background until this CSS is in, so the browser
+   never shows Streamlit's white loading skeleton first; this shows it. */
+#root { visibility: visible !important; animation: none !important; }
 /* The sidebar's slot in the page's row stays rail-wide whatever Streamlit says (it sets the width
    inline, as its sidebar is resizable, and slides a collapsed one away), so the main column never
    moves: the panel inside is what widens, over the page. Below 768px Streamlit's own mobile sidebar
    takes over, with its own buttons. */
 @media (min-width: 768px) {
+  /* No slide either: Streamlit first draws its sidebar 300px wide and eases it to this width, which
+     showed as the wide sidebar shrinking on every load. The panel inside still eases open on hover. */
   .stApp [data-testid="stSidebar"] {
     width: $rail !important; min-width: $rail !important; max-width: $rail !important;
-    transform: none !important; box-shadow: none;
+    transform: none !important; box-shadow: none; transition: none !important;
   }
   .stApp [data-testid="stSidebarContent"] {
     position: absolute; top: 0; left: 0; width: $rail; height: 100%; padding: 0 0.75rem;

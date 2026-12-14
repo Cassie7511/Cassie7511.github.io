@@ -1,4 +1,5 @@
-"""Money dashboard. Run with: streamlit run app.py"""
+"""Money dashboard. Run with money.cmd, or: python -m money.serve app.py (streamlit run app.py works too,
+with a white flash on load)."""
 
 from contextlib import closing
 from pathlib import Path
