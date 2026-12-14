@@ -356,7 +356,8 @@ def _portfolio_totals(
     return sorted(points.items()), firsts, tuple(names[a["id"]] for a in accounts if a["id"] in latest)
 
 
-def portfolio(accounts: Iterable[Account], snapshots: Iterable[Snapshot], flows: pd.DataFrame, key: str) -> Portfolio | None:
+def portfolio(accounts: Iterable[Account], snapshots: Iterable[Snapshot], flows: pd.DataFrame, key: str,
+              between: tuple[date, date] | None = None) -> Portfolio | None:
     """The Portfolio over one of PORTFOLIO_RANGES, ending at the latest value. A range starts with
     the value carried to its first day, or at the first value if it reaches back further than
     that. `flows` is deposits' date and cents (or money_put_in's), for the accounts given. An
@@ -367,12 +368,18 @@ def portfolio(accounts: Iterable[Account], snapshots: Iterable[Snapshot], flows:
     which already holds everything put in before it: Plaid backfills a newly linked account's
     deposits from long before then. One for an account with no value yet counts nowhere. A flow
     with no account (<NA>, or a frame with no account_id column, like money_put_in's) is kept as
-    before."""
+    before.
+
+    `between` (start, end) instead of `key`: the Portfolio over those days (the Overview's period),
+    ending at the last value on or before `end`; None when there's none by then."""
     totals, firsts, names = _portfolio_totals(list(accounts), snapshots)
+    if between is not None:
+        totals = [t for t in totals if t[0] <= between[1]]
+        firsts = [s for s in firsts if s.as_of <= between[1]]
     if not totals:
         return None
     end = totals[-1][0]
-    start = range_start(end, key, totals[0][0])
+    start = between[0] if between is not None else range_start(end, key, totals[0][0])
     before = [t for t in totals if t[0] <= start]
     if before:
         points = [(start, before[-1][1])] + [t for t in totals if t[0] > start]

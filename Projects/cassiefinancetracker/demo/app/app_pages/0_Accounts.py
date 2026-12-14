@@ -121,6 +121,7 @@ def holdings_box(held: pd.DataFrame, before: pd.DataFrame, own: list[balances.Sn
         st.markdown(holdings.boxes_html(positions, holdings.summary(positions, value),
                                         holdings.not_itemized_cents(held, value)), unsafe_allow_html=True)
         st.markdown(meta_line(holdings.source_line(held)), unsafe_allow_html=True)
+        theme.holdings_wheel()
 
 
 def save_color(conn: sqlite3.Connection, account_id: int, color: str | None) -> None:

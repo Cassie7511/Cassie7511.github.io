@@ -234,7 +234,7 @@ _CSS = Template(
     position: absolute; top: 0; left: 0; width: $rail; height: 100%; padding: 0 0.75rem;
     overflow-x: hidden; overflow-y: auto; scrollbar-gutter: auto;
     background: $bg; border-right: 1px solid $border;
-    transition: width 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    transition: width $ease, border-color $ease, box-shadow $ease;
   }
   /* Keyboard focus opens it too, but not mouse focus: Chrome focuses a link you click, and that
      would hold the sidebar open after you pick a page and move back to it. */
@@ -246,7 +246,7 @@ _CSS = Template(
   .stApp [data-testid="stNavSectionHeader"],
   .stApp [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
   .stApp .st-key-$toggle [data-testid="stMarkdownContainer"],
-  .stApp .st-key-$account [data-testid="stMarkdownContainer"] { opacity: 0; transition: opacity 0.15s ease; }
+  .stApp .st-key-$account [data-testid="stMarkdownContainer"] { opacity: 0; transition: opacity $ease; }
   .stApp [data-testid="stSidebar"]:hover [data-testid="stNavSectionHeader"],
   .stApp [data-testid="stSidebar"]:hover [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"],
   .stApp [data-testid="stSidebar"]:hover .st-key-$toggle [data-testid="stMarkdownContainer"],
@@ -277,7 +277,7 @@ _CSS = Template(
 }
 .stApp .ns-kpi {
   background: $surface; border: 1px solid $border; border-radius: 8px; padding: 18px 20px;
-  box-shadow: none; transition: border-color 0.15s ease;
+  box-shadow: none; transition: border-color $ease;
 }
 .stApp .ns-kpi:hover { border-color: $pinkDim; }
 .stApp .ns-kpi-label { color: $muted; font-size: 0.85rem; }
@@ -286,7 +286,7 @@ _CSS = Template(
   font-variant-numeric: tabular-nums;
 }
 .stApp [class*="st-key-card-"] {  /* st.container(key="card-...") */
-  border-radius: 8px; padding: 18px 20px; box-shadow: none; transition: border-color 0.15s ease;
+  border-radius: 8px; padding: 18px 20px; box-shadow: none; transition: border-color $ease;
 }
 .stApp [class*="st-key-card-"]:hover { border-color: $pinkDim; }
 /* An account card's first line (st.container key="heading-<id>"): its name, its colour box, its ⚙. A
@@ -331,7 +331,7 @@ _CSS = Template(
 .stApp .ns-change-flat { color: $muted; }
 .stApp .ns-hero {
   background: $surface; border: 1px solid $border; border-radius: 8px; padding: 18px 24px;
-  margin: 0.25rem 0 0.5rem; box-shadow: none; transition: border-color 0.15s ease;
+  margin: 0.25rem 0 0.5rem; box-shadow: none; transition: border-color $ease;
 }
 .stApp .ns-hero:hover { border-color: $pinkDim; }
 .stApp .ns-hero-label { color: $muted; font-size: 0.95rem; }
@@ -373,16 +373,27 @@ _CSS = Template(
   background: $surface; border: 1px solid $border; border-radius: 8px; padding: 10px 14px;
   flex: 0 0 auto; font-variant-numeric: tabular-nums;
 }
+/* The Portfolio's value box atop the summary (holdings_head_html): the old price tile's lines. */
+.stApp .ns-hs-head {
+  grid-column: 1 / -1; border-bottom: 1px solid $border; padding-bottom: 0.5rem; margin-bottom: 0.35rem;
+}
+.stApp .ns-hs-head .ns-kpi-value { font-size: 2.1rem; line-height: 1.25; font-variant-numeric: normal; }
 .stApp .ns-hs-label { color: $muted; font-size: 0.85rem; white-space: nowrap; }
 .stApp .ns-hs-value { color: $text; font-size: 0.95rem; text-align: right; white-space: nowrap; }
 .stApp .ns-hs-value.ns-hs-big { font-size: 1.15rem; }
+/* The tiles: one row, largest first; what doesn't fit scrolls sideways (no arrows: the user's call,
+   2026-12-13). Its thin scrollbar shows only while the pointer is on the row (or a tile has focus):
+   CSS can't tell when a row is being scrolled; touch screens show theirs only while swiping. */
 .stApp .ns-holding-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 0.5rem;
-  flex: 1 1 20rem; min-width: 0;
+  display: flex; gap: 0.5rem; flex: 1 1 20rem; min-width: 0;
+  overflow-x: auto; scrollbar-width: thin;
+  scrollbar-color: transparent transparent; transition: scrollbar-color $ease; padding-bottom: 6px;
 }
+.stApp .ns-holding-grid:hover, .stApp .ns-holding-grid:focus-within { scrollbar-color: $pinkDim transparent; }
+.stApp .ns-holding-grid > .ns-holding { flex: 0 0 12rem; }
 .stApp .ns-holding {
   background: $surface; border: 1px solid $border; border-left: 3px solid var(--ns-edge, $border);
-  border-radius: 8px; padding: 8px 10px; min-width: 0; transition: border-color 0.15s ease;
+  border-radius: 8px; padding: 8px 10px; min-width: 0; transition: border-color $ease;
   font-variant-numeric: tabular-nums;
 }
 .stApp .ns-holding:hover { border-top-color: $pinkDim; border-right-color: $pinkDim; border-bottom-color: $pinkDim; }
@@ -396,6 +407,19 @@ _CSS = Template(
 .stApp .ns-holding-line { font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stApp .ns-holding-qty { color: $muted; font-size: 0.75rem; margin-top: 2px; }
 .stApp .ns-holding-muted .ns-holding-symbol { color: $muted; font-weight: 400; }
+/* Streamlit's own controls ease between states as the app's do ($ease). */
+.stApp [data-testid="stButtonGroup"] button,
+.stApp [data-baseweb="select"] > div,
+.stApp [data-baseweb="radio"] div,
+.stApp [data-testid="stExpander"] summary,
+.stApp [data-testid="stSidebarNavLink"],
+.stApp [data-baseweb="tab"],
+.stApp [data-testid="stPopoverButton"] {
+  transition: background-color $ease, border-color $ease, color $ease, box-shadow $ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stApp *, .stApp *::before, .stApp *::after { transition-duration: 0s !important; }
+}
 .stApp .ns-callout {
   background: $surface; border: 1px solid $border; border-left: 3px solid var(--ns-accent);
   border-radius: 8px; padding: 12px 16px; margin: 0.25rem 0 1rem; color: $text;
@@ -406,7 +430,7 @@ _CSS = Template(
 .stApp .stButton > button,
 .stApp .stFormSubmitButton > button {
   background: $lavender; color: $bg; border: 1px solid $lavender; border-radius: 6px;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color $ease, border-color $ease;
 }
 .stApp .stButton > button:hover,
 .stApp .stFormSubmitButton > button:hover {
@@ -435,8 +459,13 @@ _CSS = Template(
 )
 
 
+# Every hover and selection change eases in over a quarter second (the user's call 2026-12-13:
+# slightly smoother than the 0.15s it was).
+EASE = "0.25s cubic-bezier(0.22, 1, 0.36, 1)"
+
+
 def _css(p: dict[str, str]) -> str:
-    return _CSS.substitute(**p, font=FONT_STACK, rail=SIDEBAR_RAIL, sidebar_open=SIDEBAR_OPEN,
+    return _CSS.substitute(**p, ease=EASE, font=FONT_STACK, rail=SIDEBAR_RAIL, sidebar_open=SIDEBAR_OPEN,
                            sidebar_shadow=_sidebar_shadow(p), toggle=THEME_TOGGLE_KEY,
                            account=ACCOUNT_KEY)
 
@@ -662,13 +691,27 @@ def _changed(text: str, direction: str | None) -> str:
     return f'<span class="{css_class}">{glyph_html}{html.escape(text)}</span>'
 
 
-def holdings_summary_html(rows: Sequence[tuple[str, str, str | None]]) -> str:
+def holdings_head_html(label: str, value: str, color: str, change: str, direction: Literal["up", "down"] | None,
+                       note: str | None = None) -> str:
+    """The Portfolio's value box, as price_tile draws it (label, a big value, its change, a muted
+    note), for the top of the holdings' summary box."""
+    note_html = f'<div class="ns-kpi-note">{html.escape(note)}</div>' if note else ""
+    return (
+        f'<div class="ns-hs-head" style="--ns-accent:{html.escape(color)}">'
+        f'<div class="ns-kpi-label">{html.escape(label)}</div>'
+        f'<div class="ns-kpi-value">{html.escape(value)}</div>'
+        f'<div class="ns-change">{_changed(change, direction)}</div>'
+        f"{note_html}</div>"
+    )
+
+
+def holdings_summary_html(rows: Sequence[tuple[str, str, str | None]], head: str = "") -> str:
     """The holdings' summary box: (label, amount, direction) rows, label muted on the left, amount on
     the right; a direction ("up", "down") colours the amount as a change and adds its ▲/▼. The first
-    row (the value) is a little bigger."""
-    cells = []
+    row (the value) is a little bigger, unless there's a `head`. `head` (holdings_head_html) goes above the rows."""
+    cells = [head] if head else []
     for i, (label, amount, direction) in enumerate(rows):
-        big = " ns-hs-big" if i == 0 else ""
+        big = " ns-hs-big" if i == 0 and not head else ""
         shown = _changed(amount, direction) if direction else html.escape(amount)
         cells.append(f'<span class="ns-hs-label">{html.escape(label)}</span>'
                      f'<span class="ns-hs-value{big}">{shown}</span>')
@@ -700,6 +743,47 @@ def holding_tile_html(symbol: str, name: str, value: str, share: str,
 
 def holding_grid_html(tiles: Sequence[str]) -> str:
     return f'<div class="ns-holding-grid">{"".join(tiles)}</div>'
+
+
+# While the pointer is on a holdings row, the mouse wheel scrolls it sideways (the user's call,
+# 2026-12-13); at either end the wheel scrolls the page as usual, so it never traps it. One listener
+# on the page (a flag stops a second), so it covers every row, also ones drawn later.
+HOLDINGS_WHEEL_JS = """<script>
+(() => {
+  if (window.__nsHoldingsWheel) return;
+  window.__nsHoldingsWheel = true;
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  // Each row keeps where the wheel is sending it; every frame it closes a fifth of the gap, so it
+  // glides and eases out, and a fast spin just sends it further.
+  const glide = (row) => {
+    const gap = row.__nsTarget - row.scrollLeft;
+    if (Math.abs(gap) < 0.5 || still.matches) { row.scrollLeft = row.__nsTarget; row.__nsGliding = false; return; }
+    row.scrollLeft += gap * 0.2;
+    requestAnimationFrame(() => glide(row));
+  };
+  document.addEventListener("wheel", (e) => {
+    const row = e.target.closest && e.target.closest(".ns-holding-grid");
+    if (!row || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const room = row.scrollWidth - row.clientWidth;
+    if (room <= 0) return;
+    const from = row.__nsGliding ? row.__nsTarget : row.scrollLeft;
+    const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    if ((step < 0 && from <= 0) || (step > 0 && from >= room - 1)) return;
+    e.preventDefault();
+    row.__nsTarget = Math.max(0, Math.min(room, from + step));
+    if (!row.__nsGliding) { row.__nsGliding = true; requestAnimationFrame(() => glide(row)); }
+  }, { passive: false });
+})();
+</script>"""
+
+
+def holdings_wheel(where=st) -> None:
+    """Lets the mouse wheel scroll the holdings rows (HOLDINGS_WHEEL_JS). Where Streamlit can't run a
+    script in the page, the rows still scroll with a trackpad, shift + wheel or their scrollbar."""
+    try:
+        where.html(HOLDINGS_WHEEL_JS, unsafe_allow_javascript=True)
+    except TypeError:  # an older Streamlit without the option
+        pass
 
 
 def holdings_html(summary_html: str, grid_html: str) -> str:

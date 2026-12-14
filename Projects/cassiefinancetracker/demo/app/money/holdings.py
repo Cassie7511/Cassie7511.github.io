@@ -19,7 +19,6 @@ or calls Streamlit (boxes_html builds the boxes' HTML with money/theme.py; the p
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -193,18 +192,15 @@ def price_text(price) -> str:
     return f"${Decimal(str(price)).quantize(Decimal('0.01'), ROUND_HALF_UP):,}"
 
 
-def boxes_html(p: pd.DataFrame, s: Summary, not_itemized: int | None = None,
-               extra_rows: Sequence[tuple[str, str, str | None]] = ()) -> str:
+def boxes_html(p: pd.DataFrame, s: Summary, not_itemized: int | None = None, head: str = "") -> str:
     """The summary box, then a tile per position, largest first, then a muted Not itemized tile when
-    the holdings don't add up to the account's value (its share is of that value). `extra_rows`
-    (label, amount, direction) go in the summary after the gains: the Portfolio's change over its
-    range, deposits and market."""
-    rows: list[tuple[str, str, str | None]] = [("Value", fmt_money(s.value_cents), None)]
+    the holdings don't add up to the account's value (its share is of that value). `head`
+    (theme.holdings_head_html: the Portfolio's value box) takes the Value row's place."""
+    rows: list[tuple[str, str, str | None]] = [] if head else [("Value", fmt_money(s.value_cents), None)]
     if s.day is not None:
         rows.append(("Day's gain", s.day.text(), s.day.direction))
     if s.total is not None:
         rows.append(("Total gain", s.total.text(), s.total.direction))
-    rows += list(extra_rows)
     rows += [("Cash", fmt_money(s.cash_cents), None), ("Positions", str(s.positions), None)]
     whole = s.value_cents
     tiles = []
@@ -224,7 +220,7 @@ def boxes_html(p: pd.DataFrame, s: Summary, not_itemized: int | None = None,
         tiles.append(theme.holding_tile_html(
             NOT_ITEMIZED, "The value Plaid doesn't list by holding", fmt_money(not_itemized), f"{share:.1%}",
             muted=True))
-    return theme.holdings_html(theme.holdings_summary_html(rows), theme.holding_grid_html(tiles))
+    return theme.holdings_html(theme.holdings_summary_html(rows, head), theme.holding_grid_html(tiles))
 
 
 def _named(symbol) -> bool:

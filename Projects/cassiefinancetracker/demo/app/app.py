@@ -12,7 +12,7 @@ ICON = Path(__file__).parent / "assets" / "icon.png"  # the Night Sakura keycap 
 # On a wide window theme.CSS makes the sidebar an icon rail that opens on hover, whatever state
 # Streamlit gives it, and hides its collapse and expand buttons. "auto" keeps Streamlit's own sidebar
 # closed on a narrow window, rather than opening it over the page on every load.
-st.set_page_config(page_title="Money", page_icon=str(ICON), layout="wide", initial_sidebar_state="auto")
+st.set_page_config(page_title="FinanceTracker", page_icon=str(ICON), layout="wide", initial_sidebar_state="auto")
 # The login (money/login_ui.py) before anything opens a database or syncs: off in the demo.
 if not login_ui.gate():
     st.stop()

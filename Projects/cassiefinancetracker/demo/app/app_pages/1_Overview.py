@@ -40,7 +40,7 @@ TILES = (
     ("Income", "income"),
     ("Rent & utilities", "housing"),
     ("Spending", "spending"),
-    ("Invested", "investing"),  # money put into investments; Investment value goes beside it
+    ("Invested", "investing"),  # money put into investments; Investment gains goes beside it
     ("Net", "net"),
 )
 CHART_CONFIG = {"displayModeBar": False}
@@ -85,21 +85,21 @@ def net_worth_figure(nw: balances.NetWorth, accounts) -> None:
     st.markdown(theme.hero_html("Net worth", value, theme.current().net_worth, notes, rows), unsafe_allow_html=True)
 
 
-def investment_value_tile(accounts, snapshots, day: date) -> str:
-    """What the investment accounts were worth at the end of the period: a point in time, so no average."""
-    v = balances.investment_value(accounts, snapshots, day)
-    if not v.has_accounts:
-        value, note = "—", "No investment accounts yet"
-    elif v.total_cents is None:
-        value, note = "—", f"No value by {fmt_day(day)}"
-    else:
-        value = fmt_money(v.total_cents)
-        first, last = v.dates[0], v.dates[-1]
-        note = f"as of {fmt_day(last)}" if first == last else (
-            f"values from {fmt_day(first)} to {fmt_day(last)}")
-        if v.missing:
-            note += f"; {names(v.missing)} not counted"
-    return theme.kpi_tile("Investment value", value, theme.current().investment_value, note=note)
+def investment_gains_tile(accounts, snapshots, flows: pd.DataFrame, start: date, end: date) -> str:
+    """What the investments gained over the period (the user's call 2026-12-13, in the Investment
+    value tile's place): the value's change from `start` to `end` less the deposits in between, the
+    Portfolio's Market over those days. Sage when up, red when down, the sign saying it too."""
+    p = balances.portfolio(accounts, snapshots, flows, "All", between=(start, end))
+    if not [a for a in accounts if a["type"] == balances.INVESTMENT]:
+        return theme.kpi_tile("Investment gains", "—", theme.current().investment_value,
+                              note="No investment accounts yet")
+    if p is None:
+        return theme.kpi_tile("Investment gains", "—", theme.current().investment_value,
+                              note=f"No value by {fmt_day(end)}")
+    gain = p.market_cents
+    color = theme.palette()["red"] if gain < 0 else theme.current().investment_value
+    note = f"Deposits {fmt_money(p.added_cents)} · value {fmt_money(p.value_cents)}"
+    return theme.kpi_tile("Investment gains", fmt_signed(gain), color, note=note)
 
 
 def keep_pick() -> None:
@@ -129,13 +129,11 @@ def account_pick(accounts, snapshots) -> int | None:
     return picked if picked in names else None
 
 
-def holdings_box(box, held: pd.DataFrame, before: pd.DataFrame, p: balances.Portfolio,
-                 extra_rows: list[tuple[str, str, str | None]]) -> bool:
-    """At the top of the Portfolio, where its value box was (the user's call, 2026-12-13): what the
-    picked accounts hold, from their newest holdings snapshots. A summary box (the portfolio's value,
-    day's gain, total gain, then `extra_rows`: the change over the range, deposits and market; cash,
-    positions) with a small tile per position beside it, the same security across accounts as one,
-    and the day they're for. When the holdings are for the chart's last day and don't add up to its
+def holdings_box(box, held: pd.DataFrame, before: pd.DataFrame, p: balances.Portfolio, head: str) -> bool:
+    """At the top of the Portfolio (the user's calls, 2026-12-13): the value box (`head`: its value,
+    change over the range, deposits and market) with what the picked accounts hold under it, from
+    their newest holdings snapshots (day's gain, total gain, cash, positions), and a small tile per
+    position beside it, the same security across accounts as one, and the day they're for. When the holdings are for the chart's last day and don't add up to its
     value, a Not itemized tile makes up the rest. False (nothing drawn) without holdings."""
     if held.empty:
         return False
@@ -143,16 +141,17 @@ def holdings_box(box, held: pd.DataFrame, before: pd.DataFrame, p: balances.Port
     same_day = set(held["as_of"]) == {p.end.isoformat()}
     gap = holdings.not_itemized_cents(held, p.value_cents) if same_day else None
     box.markdown(holdings.boxes_html(positions, holdings.summary(positions, p.value_cents if same_day else None),
-                                     gap, extra_rows), unsafe_allow_html=True)
+                                     gap, head), unsafe_allow_html=True)
     box.caption(holdings.source_line(held))
+    theme.holdings_wheel(box)
     return True
 
 
 def portfolio_section(accounts, snapshots, flows: pd.DataFrame, held: pd.DataFrame, before: pd.DataFrame) -> None:
-    """The investment accounts like a trading app: an Account picker (All, or one of them), what the
-    picked accounts hold (holdings_box: `held` and `before`, db.latest_holdings' newest and previous),
-    whose summary also has the value's change over the range and how much of that was deposits
-    versus the market; without holdings, a boxed headline with those instead. Then a range picker of
+    """The investment accounts like a trading app: an Account picker (All, or one of them), a boxed
+    headline (the value, its change over the range, and how much of that was deposits versus the
+    market) with what the picked accounts hold under it and their tiles beside it (holdings_box:
+    `held` and `before`, db.latest_holdings' newest and previous; without holdings, the box alone). Then a range picker of
     its own (it doesn't follow Show) and the chart. `flows` is balances.deposits'; a row that's no
     one account's counts only in All."""
     if balances.portfolio(accounts, snapshots, flows, "All") is None:
@@ -182,10 +181,10 @@ def portfolio_section(accounts, snapshots, flows: pd.DataFrame, held: pd.DataFra
     else:
         change, direction = f"No change {since}", None
     deposits = f"Deposits {fmt_money(p.added_cents)}"  # net: money that came back lowers it
-    market = "up" if p.market_cents > 0 else "down" if p.market_cents < 0 else None
-    range_rows = [(f"Change ({key})", change.removesuffix(f" {since}"), direction),
-                  ("Deposits", fmt_money(p.added_cents), None), ("Market", fmt_signed(p.market_cents), market)]
-    if not holdings_box(box, held, before, p, range_rows):
+    head = theme.holdings_head_html(f"{label} · {fmt_day(p.end)}", fmt_money(p.value_cents),
+                                    theme.current().investment_value, change, direction,
+                                    note=f"{deposits} · Market {fmt_signed(p.market_cents)}")
+    if not holdings_box(box, held, before, p, head):
         box.markdown(
             theme.price_tile(f"{label} · {fmt_day(p.end)}", fmt_money(p.value_cents),
                              theme.current().investment_value, change, direction,
@@ -332,18 +331,19 @@ if df.empty:
 totals = month_totals(df, cats)
 months = list(totals.index[::-1])
 options = list(PERIODS)
-period = st.radio(
+pickers = st.container(horizontal=True, gap="small")  # Show, and Month beside it, as small dropdowns
+period = pickers.selectbox(
     "Show",
     options,
     index=options.index(saved_period) if saved_period in PERIODS else 0,
-    horizontal=True,
     key="overview_period",
+    width=160,
 )
 if period != saved_period:
     remember_period(period)
 
 if period == "Month":
-    end = st.selectbox("Month", months, format_func=month_label, key="overview_month")
+    end = pickers.selectbox("Month", months, format_func=month_label, key="overview_month", width=200)
 else:
     end = months[0]  # periods end at your latest month
 window = period_window(totals, PERIODS[period], end)
@@ -363,7 +363,8 @@ for label, key in TILES:
     average = f"{fmt_money(round(int(sums[key]) / active_months))} a month" if period != "Month" else None
     tiles.append(theme.kpi_tile(label, fmt_money(int(sums[key])), theme.current().series[key], note=average))
     if key == "investing":
-        tiles.append(investment_value_tile(accounts, snapshots, period_end))
+        period_start = (pd.Period(window.index[0], freq="M") - 1).end_time.date()
+        tiles.append(investment_gains_tile(accounts, snapshots, flows, period_start, period_end))
 st.markdown(theme.kpi_row(tiles), unsafe_allow_html=True)
 
 tx = analytics.classified(df, cats)
