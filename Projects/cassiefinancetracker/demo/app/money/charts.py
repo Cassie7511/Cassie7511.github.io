@@ -26,7 +26,7 @@ import plotly.graph_objects as go
 from money.analytics import Breakdown
 from money.balances import Portfolio
 from money import theme
-from money.totals import fmt_money, fmt_signed, short_month
+from money.totals import fmt_money, fmt_signed
 
 HATCHES = ("", "/", "\\", "x")
 # The donut keeps the top of its figure and the legend the space under it, so two donuts side by
@@ -177,37 +177,6 @@ def breakdown_bars(b: Breakdown) -> go.Figure:
     return fig
 
 
-def category_trend_chart(trend: pd.DataFrame) -> go.Figure:
-    """Monthly spending stacked by category (analytics.category_by_month): the biggest category at
-    the bottom, Other on top, a 2px surface gap between segments, legend in stack order."""
-    look = theme.current()
-    p = look.palette
-    fig = go.Figure()
-    for label, rows in trend.groupby("label", sort=False):
-        color, hatch = slot_style(int(rows["slot"].iloc[0]))
-        fig.add_trace(
-            go.Bar(
-                name=str(label),
-                x=[short_month(m) for m in rows["month"]],
-                y=[int(a) / 100 for a in rows["amount_cents"]],
-                marker=dict(color=color, line=dict(color=p["surface"], width=2), pattern=_pattern(hatch)),
-                hovertemplate=f"{label}: $%{{y:,.2f}}<extra></extra>",
-            )
-        )
-    fig.update_layout(
-        barmode="relative",
-        barcornerradius=4,
-        bargap=0.45,
-        hovermode="x unified",
-        height=360,
-        margin=dict(l=56, r=24, t=40, b=40),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, title=None, traceorder="normal"),
-        xaxis=dict(type="category", showgrid=False, automargin=True),
-        yaxis=dict(tickprefix="$", tickformat=",.0f", gridwidth=1, automargin=True),
-    )
-    return fig
-
-
 def _rgba(hex_color: str, alpha: float) -> str:
     h = hex_color.lstrip("#")
     r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
@@ -262,7 +231,7 @@ def _price_ticks(low: float, high: float, tagged: float) -> list[float]:
 
 def portfolio_chart(p: Portfolio) -> go.Figure:
     """The investment accounts like a trading app's chart, in Night Sakura: the value as a 2px line
-    in the Investment value tile's color over a wash that fades toward the bottom, the deposits
+    in the Investment gains tile's color (mint) over a wash that fades toward the bottom, the deposits
     (the first value plus the money put in since) as a thinner dashed lavender step line (the Invested tile's color; it moves only when money goes
     in or out), a ringed dot and a price tag on the latest value, the price axis on the right, and
     a crosshair whose hover gives the value, the deposits and the market's part on that date. The

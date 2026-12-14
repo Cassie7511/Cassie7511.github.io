@@ -366,35 +366,6 @@ def window_kpis(tx: pd.DataFrame, cats: Categories, totals: pd.DataFrame, months
     )
 
 
-# --- over time ---------------------------------------------------------------------------------
-
-
-def category_by_month(tx: pd.DataFrame, cats: Categories, months: list[str]) -> pd.DataFrame:
-    """Tidy (month, label, amount_cents, slot) for a stacked chart: the TOP_N biggest categories over these
-    months, then Other. Every month appears for every series, zeros included, biggest series first;
-    each month's amounts add up to that month's Spending tile."""
-    spend = _spending(tx, months)
-    columns = ["month", "label", "amount_cents", "slot"]
-    by = spend.groupby("category")["cost"].sum()
-    if not (by > 0).any():
-        return pd.DataFrame({c: pd.Series(dtype="int64" if c in ("amount_cents", "slot") else object) for c in columns})
-    slots = category_slots(cats, tx)
-    folded = fold_other(_parts(by.index, by.values, [slots[c] for c in by.index]), always_fold=frozenset({OTHER}))
-    named = [label for label in folded["label"] if label != OTHER]
-    spend["series"] = [c if c in named else OTHER for c in spend["category"]]
-    grid = spend.groupby(["series", "month"])["cost"].sum()
-    series = named + ([OTHER] if OTHER in set(spend["series"]) and (grid.loc[OTHER] != 0).any() else [])
-    rows = [
-        (month, label, int(grid.get((label, month), 0)), slots[label] if label != OTHER else OTHER_SLOT)
-        for label in series
-        for month in months
-    ]
-    out = pd.DataFrame(rows, columns=columns)
-    out["amount_cents"] = out["amount_cents"].astype("int64")
-    out["slot"] = out["slot"].astype("int64")
-    return out
-
-
 # --- merchants ---------------------------------------------------------------------------------
 
 
@@ -469,6 +440,50 @@ def how_often(every_months: float) -> str:
     return {1: "Monthly", 12: "Yearly"}.get(n, f"Every {n} months")
 
 
+def next_charge(last: pd.Timestamp, every_months: float) -> pd.Timestamp:
+    """When a charge on this schedule comes next: 7 or 14 days on for weekly and fortnightly, else the
+    same day of the month that many months on (the 31st falls back to the month's last day)."""
+    last = pd.Timestamp(last).normalize()
+    if every_months < (WEEKLY + FORTNIGHTLY) / 2:
+        return last + pd.Timedelta(days=7)
+    if every_months < 0.75:
+        return last + pd.Timedelta(days=14)
+    return last + pd.DateOffset(months=round(every_months))
+
+
+PRICE_CHANGE = 0.02  # a latest charge this far off the typical one counts as a price change
+DUE_SOON_DAYS = 7
+
+
+@dataclass(frozen=True)
+class RecurringSummary:
+    count: int
+    monthly_cents: int
+    yearly_cents: int
+
+
+def recurring_summary(recurring: pd.DataFrame) -> RecurringSummary:
+    """How many recurring charges, and what they cost a year and a month (a year's worth, over 12)."""
+    yearly = int(recurring["yearly_cents"].sum()) if len(recurring) else 0
+    return RecurringSummary(len(recurring), round(yearly / 12), yearly)
+
+
+def price_change_cents(typical_cents: int, last_cents: int) -> int:
+    """The latest charge less the typical one, when they differ by more than PRICE_CHANGE; else 0."""
+    diff = last_cents - typical_cents
+    return diff if typical_cents and abs(diff) > PRICE_CHANGE * typical_cents else 0
+
+
+def recurring_in_order(recurring: pd.DataFrame, today) -> pd.DataFrame:
+    """Due soon first (the next charge no more than DUE_SOON_DAYS after `today`, soonest first), then
+    the rest in recurring_charges' order (biggest yearly cost first). Adds a `due_soon` column."""
+    out = recurring.copy()
+    today = pd.Timestamp(today).normalize()
+    out["due_soon"] = [(pd.Timestamp(n) - today).days <= DUE_SOON_DAYS for n in out["next_date"]]
+    soon = out[out["due_soon"]].sort_values(["next_date", "merchant"], kind="stable")
+    return pd.concat([soon, out[~out["due_soon"]]]).reset_index(drop=True)
+
+
 def recurring_charges(
     tx: pd.DataFrame,
     history: list[str],
@@ -481,9 +496,11 @@ def recurring_charges(
     Only merchants charged during `window` are listed, biggest yearly cost first.
 
     Spending only: rent and utilities have their own tile. Refunds are ignored. Yearly cost is the
-    typical charge times how many times a year the schedule comes round.
+    typical charge times how many times a year the schedule comes round. `last_cents` is the latest
+    charge and `next_date` when the next one is due (`next_charge`).
     """
-    columns = ["merchant", "category", "months", "every_months", "typical_cents", "yearly_cents", "last_date"]
+    columns = ["merchant", "category", "months", "every_months", "typical_cents", "yearly_cents", "last_date",
+               "last_cents", "next_date"]
     charges = _spending(tx, history)
     charges = charges[charges["cost"] > 0]  # refunds aren't charges
     main = _main_category(charges) if len(charges) else {}
@@ -498,8 +515,11 @@ def recurring_charges(
         every = schedule(list(rows["date"]))
         if every is None:
             continue
+        last_date = rows["date"].max()
+        last = rows.loc[rows["date"] == last_date, "cost"].iloc[-1]
         found.append(
-            (merchant, main[merchant], months, every, round(typical), round(typical * 12 / every), rows["date"].max())
+            (merchant, main[merchant], months, every, round(typical), round(typical * 12 / every), last_date,
+             int(last), next_charge(last_date, every))
         )
     if not found:
         return pd.DataFrame(columns=columns)

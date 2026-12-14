@@ -407,6 +407,39 @@ _CSS = Template(
 .stApp .ns-holding-line { font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stApp .ns-holding-qty { color: $muted; font-size: 0.75rem; margin-top: 2px; }
 .stApp .ns-holding-muted .ns-holding-symbol { color: $muted; font-weight: 400; }
+/* Recurring charges: three small tiles to a row (two, then one, on a narrow page), each with a thin
+   left bar in its category's colour, the price and how often, then when it's next due. */
+.stApp .ns-recurring-wrap { container-type: inline-size; margin: 0.25rem 0 0.5rem; }
+.stApp .ns-recurring { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+@container (max-width: 40rem) {
+  .stApp .ns-recurring { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 24rem) {
+  .stApp .ns-recurring { grid-template-columns: minmax(0, 1fr); }
+}
+.stApp .ns-rec {
+  background: $surface; border: 1px solid $border; border-left: 3px solid var(--ns-edge, $border);
+  border-radius: 8px; padding: 8px 12px; min-width: 0; transition: border-color $ease;
+  font-variant-numeric: tabular-nums;
+}
+.stApp .ns-rec:hover { border-top-color: $pinkDim; border-right-color: $pinkDim; border-bottom-color: $pinkDim; }
+.stApp .ns-rec-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.stApp .ns-rec-name {
+  color: $text; font-weight: 600; font-size: 0.95rem; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stApp .ns-rec-price-change { color: $peach; font-size: 0.78rem; white-space: nowrap; }
+.stApp .ns-rec-price { color: $text; font-size: 1rem; margin-top: 1px; }
+.stApp .ns-rec-next { color: $muted; font-size: 0.78rem; margin-top: 2px; }
+.stApp .ns-rec-next .ns-rec-soon { color: $text; }
+/* To sort (Transactions): each merchant card's heading, its numbers muted beside it. */
+.stApp .ns-sort-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.stApp .ns-sort-name { color: $text; font-weight: 600; font-size: 1rem; overflow-wrap: anywhere; }
+.stApp .ns-sort-meta { color: $muted; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.stApp .ns-sort-example {
+  color: $muted; font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stApp .ns-rec-summary { color: $muted; font-size: 0.9rem; margin: -0.25rem 0 0.5rem; }
 /* Streamlit's own controls ease between states as the app's do ($ease). */
 .stApp [data-testid="stButtonGroup"] button,
 .stApp [data-baseweb="select"] > div,
@@ -440,6 +473,14 @@ _CSS = Template(
 .stApp .stButton > button:disabled:hover {
   background: $surface; border-color: $border; color: $muted; cursor: not-allowed;
 }
+/* Quiet buttons (type="tertiary": To sort's Skip, Hide, Show): text only, muted, cherry blossom
+   when pointed at, so the one filled button on a card is the one that saves. */
+.stApp .stButton > button[data-testid="stBaseButton-tertiary"],
+.stApp .stButton > button[data-testid="stBaseButton-tertiary"]:hover {
+  background: transparent; border-color: transparent; color: $muted; padding: 0.25rem 0.5rem;
+}
+.stApp .stButton > button[data-testid="stBaseButton-tertiary"]:hover,
+.stApp .stButton > button[data-testid="stBaseButton-tertiary"]:focus-visible { color: $pink; }
 /* The light/dark toggle is quiet like a page link, not a filled button: its icon in the text colour,
    cherry blossom when pointed at. */
 .stApp .st-key-$toggle .stButton button,
@@ -789,6 +830,31 @@ def holdings_wheel(where=st) -> None:
 def holdings_html(summary_html: str, grid_html: str) -> str:
     """The summary box with the tiles to its right (below it on a narrow page)."""
     return f'<div class="ns-holdings">{summary_html}{grid_html}</div>'
+
+
+def recurring_tile_html(merchant: str, price: str, next_due: str, yearly: str, color: str,
+                        price_change: str = "", due_soon: bool = False) -> str:
+    """One recurring charge: the merchant (its category's colour on the left bar) and, when its last
+    charge moved, the change in peach; the price and how often; then when it's next due (in the text
+    colour when due soon) and its yearly cost, muted."""
+    change = f'<span class="ns-rec-price-change">{html.escape(price_change)}</span>' if price_change else ""
+    due_class = ' class="ns-rec-soon"' if due_soon else ""
+    return (
+        f'<div class="ns-rec" style="--ns-edge:{html.escape(color)}">'
+        f'<div class="ns-rec-top"><span class="ns-rec-name" title="{html.escape(merchant)}">{html.escape(merchant)}</span>'
+        f"{change}</div>"
+        f'<div class="ns-rec-price">{html.escape(price)}</div>'
+        f'<div class="ns-rec-next"><span{due_class}>{html.escape(next_due)}</span> · {html.escape(yearly)}</div>'
+        "</div>"
+    )
+
+
+def recurring_grid_html(tiles: Sequence[str]) -> str:
+    return f'<div class="ns-recurring-wrap"><div class="ns-recurring">{"".join(tiles)}</div></div>'
+
+
+def recurring_summary_html(text: str) -> str:
+    return f'<div class="ns-rec-summary">{html.escape(text)}</div>'
 
 
 HeroRow = tuple[str, str] | tuple[str, str, str | None]

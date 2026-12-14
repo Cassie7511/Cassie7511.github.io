@@ -1,8 +1,8 @@
 """Overview: net worth today, then income, rent & utilities, spending, money invested and the
 investments' value for a month or a longer period (3, 6 or 12 months, or all time), plus what the
 money was made of and how it moved: savings rate and other stats, the portfolio (its value against
-your deposits, then what it holds: a summary box and a tile per position), two breakdown panels (donut or bars), spending by category over time, top
-merchants and recurring charges."""
+your deposits, then what it holds: a summary box and a tile per position), two breakdown panels (donut or bars),
+recurring charges, then top merchants (collapsed)."""
 
 from contextlib import closing
 from datetime import date
@@ -14,7 +14,6 @@ from money import analytics, balances, db, holdings, plaid_sync, rules, theme
 from money.categories import load_categories
 from money.charts import (
     breakdown_bars,
-    category_trend_chart,
     donut_chart,
     portfolio_chart,
     slot_style,
@@ -48,6 +47,7 @@ CHART_FORMS = ("Donut", "Bars")
 PANELS = (("left", "Spending by category"), ("right", "Spending by merchant"))
 ALL = 0  # the Account picker's All: not None, which Streamlit treats as an empty box; account ids start at 1
 PICK = "portfolio_pick"  # the Portfolio's Account pick (an account id, or ALL), for the browser session
+RECURRING_SHOWN = 6  # recurring tiles before "Show N more" (the user's call 2026-12-13)
 PICKER_WIDTH = 320  # px: the Account picker is about as wide as the value box under it, not the page
 
 
@@ -289,6 +289,48 @@ def breakdown_panel(
 
 
 theme.register_plotly_template()  # app.py applies the theme; this is for the charts when the page runs alone (tests)
+def next_due_text(next_date: pd.Timestamp, today: pd.Timestamp) -> str:
+    """"next ~Dec 9" (the year too when it isn't this one), or "was due ~Nov 9" once it's passed."""
+    day = f"{next_date:%b} {next_date.day}" + (f", {next_date.year}" if next_date.year != today.year else "")
+    return f"was due ~{day}" if next_date < today else f"next ~{day}"
+
+
+def recurring_tile(row, today: pd.Timestamp, slots: dict[str, int]) -> str:
+    change = analytics.price_change_cents(int(row["typical_cents"]), int(row["last_cents"]))
+    change_text = f"{'↑' if change > 0 else '↓'} {fmt_money(abs(change))}" if change else ""
+    slot = slots.get(row["category"])
+    color = slot_style(slot)[0] if slot is not None else theme.current().other
+    return theme.recurring_tile_html(
+        row["merchant"],
+        f"{fmt_money(int(row['typical_cents']))} {analytics.how_often(row['every_months']).lower()}",
+        next_due_text(pd.Timestamp(row["next_date"]), today),
+        f"{fmt_money(int(row['yearly_cents']))} / yr",
+        color,
+        price_change=change_text,
+        due_soon=bool(row["due_soon"]),
+    )
+
+
+def recurring_section(recurring: pd.DataFrame, tx: pd.DataFrame, cats) -> None:
+    """A summary line, then a tile per charge: due within the week first, then biggest yearly cost."""
+    today = pd.Timestamp(tx["date"].max()).normalize()  # the latest data, so the demo's year reads right
+    ordered = analytics.recurring_in_order(recurring, today)
+    s = analytics.recurring_summary(ordered)
+    st.markdown(
+        theme.recurring_summary_html(
+            f"{s.count} charge{'s' if s.count != 1 else ''} · {fmt_money(s.monthly_cents)} a month"
+            f" · {fmt_money(s.yearly_cents)} a year"
+        ),
+        unsafe_allow_html=True,
+    )
+    slots = analytics.category_slots(cats, tx)
+    tiles = [recurring_tile(row, today, slots) for _, row in ordered.iterrows()]
+    st.markdown(theme.recurring_grid_html(tiles[:RECURRING_SHOWN]), unsafe_allow_html=True)
+    if len(tiles) > RECURRING_SHOWN:
+        with st.expander(f"Show {len(tiles) - RECURRING_SHOWN} more"):
+            st.markdown(theme.recurring_grid_html(tiles[RECURRING_SHOWN:]), unsafe_allow_html=True)
+
+
 st.title("Overview")
 
 cats = load_categories()
@@ -386,47 +428,7 @@ for column, (side, default) in zip(st.columns(2, gap="large"), PANELS):
     with column:
         taken = breakdown_panel(side, default, tx, cats, window_months, when, taken=taken, swap_to=left_before)
 
-chart_months = last_n_months(totals, end, max(12, len(window)))
-chart_window = list(chart_months.index)
-st.header("Spending by category over time")
-trend = analytics.category_by_month(tx, cats, chart_window)
-if trend.empty:
-    theme.callout("No spending in these months.")
-else:
-    series = list(dict.fromkeys(trend["label"]))
-    show_chart(
-        category_trend_chart(trend),
-        f"Monthly spending stacked by category, {span(chart_window)}: {', '.join(series)}.",
-    )
-    with st.expander("Table view"):
-        grid = trend.pivot(index="month", columns="label", values="amount_cents")[series]
-        st.dataframe(
-            pd.DataFrame(
-                {label: [fmt_money(int(v)) for v in grid[label]] for label in series},
-                index=[month_label(m) for m in grid.index],
-            ),
-            width="stretch",
-        )
-
-st.header("Top merchants")
-top = analytics.top_merchants(tx, window_months)
-if top.empty:
-    theme.callout("No spending in this period.")
-else:
-    st.dataframe(
-        pd.DataFrame(
-            {
-                "Merchant": top["merchant"],
-                "Category": top["category"],
-                "Transactions": top["transactions"],
-                "Total": [fmt_money(int(c)) for c in top["total_cents"]],
-                "Average": [fmt_money(int(c)) for c in top["average_cents"]],
-            }
-        ),
-        hide_index=True,
-        width="stretch",
-        column_config=money_columns("Total", "Average"),
-    )
+chart_window = list(last_n_months(totals, end, max(12, len(window))).index)  # recurring charges look back a year
 
 st.header("Recurring charges")
 recurring = analytics.recurring_charges(tx, chart_window, window_months)
@@ -436,18 +438,25 @@ if recurring.empty:
         "on a steady schedule, at about the same amount, in at least 3 months."
     )
 else:
-    st.dataframe(
-        pd.DataFrame(
-            {
-                "Merchant": recurring["merchant"],
-                "Category": recurring["category"],
-                "How often": [analytics.how_often(e) for e in recurring["every_months"]],
-                "Typical charge": [fmt_money(int(c)) for c in recurring["typical_cents"]],
-                "Yearly cost": [fmt_money(int(c)) for c in recurring["yearly_cents"]],
-                "Last charge": [fmt_day(d) for d in recurring["last_date"]],
-            }
-        ),
-        hide_index=True,
-        width="stretch",
-        column_config=money_columns("Typical charge", "Yearly cost"),
-    )
+    recurring_section(recurring, tx, cats)
+
+st.header("Top merchants")
+top = analytics.top_merchants(tx, window_months)
+if top.empty:
+    theme.callout("No spending in this period.")
+else:
+    with st.expander(f"The {len(top)} merchants you spent most at", expanded=False):  # collapsed: the user's call
+        st.dataframe(
+            pd.DataFrame(
+                {
+                    "Merchant": top["merchant"],
+                    "Category": top["category"],
+                    "Transactions": top["transactions"],
+                    "Total": [fmt_money(int(c)) for c in top["total_cents"]],
+                    "Average": [fmt_money(int(c)) for c in top["average_cents"]],
+                }
+            ),
+            hide_index=True,
+            width="stretch",
+            column_config=money_columns("Total", "Average"),
+        )

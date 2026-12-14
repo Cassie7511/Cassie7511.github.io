@@ -6,7 +6,8 @@ for the v2 taxonomy (plaid_client.transactions_sync) and stores the detailed cat
 primary, with the confidence (plaid_sync). Rows stored before then hold only the primary and no
 confidence, so they're never mapped.
 
-Only HIGH and VERY_HIGH confidence count; anything less is left for the user. A detailed entry
+Only HIGH and VERY_HIGH confidence count; anything less is left for the user, who sees it as a
+guess in To sort (`suggestion`). A detailed entry
 beats its primary's. Transfers in, other transfers out, loan payments and disbursements, and
 Plaid's OTHER are never mapped: Zelle and Venmo money coming in stays visible as Uncategorized,
 and the app's own transfer pattern and pairing (money/transfers.py) handle card payments and
@@ -47,7 +48,15 @@ PRIMARY: dict[str, str] = {
 def category_for(plaid_category: str | None, confidence: str | None) -> str | None:
     """Our category for Plaid's (a detailed category, or a bare primary from an older row), or
     None when Plaid isn't sure enough or the category isn't one we map."""
-    if confidence not in TRUSTED or not plaid_category:
+    if confidence not in TRUSTED:
+        return None
+    return suggestion(plaid_category)
+
+
+def suggestion(plaid_category: str | None) -> str | None:
+    """Our category for Plaid's at any confidence, rows with none included: only a guess, which the
+    Transactions page's To sort offers and never applies by itself. None when it isn't one we map."""
+    if not plaid_category:
         return None
     if plaid_category in DETAILED:
         return DETAILED[plaid_category]

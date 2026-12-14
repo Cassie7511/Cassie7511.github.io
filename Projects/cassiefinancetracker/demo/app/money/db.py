@@ -76,13 +76,6 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS insights (
-    month      TEXT PRIMARY KEY,
-    model      TEXT NOT NULL,
-    text       TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
 -- Balances the user enters: a bank account's end-of-day balance (every other day is worked out
 -- from its transactions; money/balances.py), or an investment account's value on that day.
 -- Credit cards store what's owed as a negative amount.
@@ -221,6 +214,11 @@ def init_schema(conn: sqlite3.Connection) -> None:
                 if name not in columns:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS holdings_key ON holdings(account_id, as_of, security_key)")
+        # The insights table (Claude's monthly notes, planned in Phase 1) was never written to and
+        # was dropped from the plan on 2026-12-13. Older databases lose it, only while it's empty.
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'insights'").fetchone():
+            if conn.execute("SELECT COUNT(*) FROM insights").fetchone()[0] == 0:
+                conn.execute("DROP TABLE insights")
 
 
 def add_account(
