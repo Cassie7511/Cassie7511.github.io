@@ -40,7 +40,8 @@ def meta_line(text: str) -> str:
 
 def balance_line(account: sqlite3.Row, current: balances.Balance, linked: bool = False) -> str:
     """The card's current balance (or value), or that there isn't one yet. Balances and values
-    only ever come from Plaid (typing one in was removed 2026-12-14)."""
+    only ever come from Plaid (typing one in was removed 2026-12-14). A checking or savings balance
+    counts its pending transactions, and says how much of it they are."""
     investment = account["type"] == balances.INVESTMENT
     if current.cents is None:
         word = "value" if investment else "balance"
@@ -53,7 +54,8 @@ def balance_line(account: sqlite3.Row, current: balances.Balance, linked: bool =
         f"{html.escape(label)}"
         f'<span class="ns-account-balance-value">{html.escape(amount)}</span>'
         f"as of {html.escape(fmt_day(current.as_of))}"
-        "</div>"
+        + (f" · incl. {html.escape(fmt_money(current.pending_cents))} pending" if current.pending_cents else "")
+        + "</div>"
     )
 
 
@@ -202,6 +204,7 @@ def account_card(
     plaid_view: plaid_ui.PlaidView,
     held: pd.DataFrame | None = None,
     before: pd.DataFrame | None = None,
+    pending: dict[int, int] | None = None,
 ) -> None:
     aid, name = account["id"], account["name"]
     flash_key = f"account_flash-{aid}"
@@ -233,7 +236,7 @@ def account_card(
         if item is not None:
             st.markdown(meta_line(plaid_ui.synced_line(item)), unsafe_allow_html=True)
         theme.show_flash(flash_key)
-        st.markdown(balance_line(account, balances.current_balance(account, own, tx), linked), unsafe_allow_html=True)
+        st.markdown(balance_line(account, balances.current_balance(account, own, tx, pending), linked), unsafe_allow_html=True)
         plaid_ui.card_status(conn, plaid_view, aid, flash_key)
 
         if investment:
@@ -265,6 +268,7 @@ def account_sections(conn: sqlite3.Connection, accounts: list[sqlite3.Row], plai
     snapshots = balances.load_snapshots(conn)
     tx = db.load_transactions(conn)  # hidden accounts' too: their cards show their balances in full
     held, before = db.latest_holdings(conn), db.latest_holdings(conn, previous=True)
+    pending = plaid_sync.pending_cents(conn)
 
     def section(title: str, group: list[sqlite3.Row]) -> None:
         if not group:
@@ -273,7 +277,7 @@ def account_sections(conn: sqlite3.Connection, accounts: list[sqlite3.Row], plai
         for account in group:
             own = [s for s in snapshots if s.account_id == account["id"]]
             account_card(conn, account, summaries.get(account["id"]), own, tx, plaid_view,
-                         held[held["account_id"] == account["id"]], before[before["account_id"] == account["id"]])
+                         held[held["account_id"] == account["id"]], before[before["account_id"] == account["id"]], pending)
 
     visible = [a for a in accounts if not a["hidden"]]
     hidden = [a for a in accounts if a["hidden"]]

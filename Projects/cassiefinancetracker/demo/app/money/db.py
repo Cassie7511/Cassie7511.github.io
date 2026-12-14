@@ -106,6 +106,17 @@ CREATE TABLE IF NOT EXISTS plaid_accounts (
     cutover          TEXT                       -- ISO date of the last CSV row; NULL = take all history
 );
 
+-- Plaid's pending transactions of linked accounts, kept apart from `transactions` until they post
+-- (a posted row then takes the pending one's place). Checking and savings balances count them
+-- (money/balances.py); nothing else does. Since 2026-12-14.
+CREATE TABLE IF NOT EXISTS plaid_pending (
+    transaction_id TEXT PRIMARY KEY,                -- Plaid's, without the plaid: prefix
+    account_id     INTEGER NOT NULL REFERENCES accounts(id),
+    date           TEXT NOT NULL,                   -- ISO YYYY-MM-DD
+    amount_cents   INTEGER NOT NULL,                -- our sign: money in positive
+    description    TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS investment_deposits (   -- money into or out of an investment account, from Plaid
     investment_transaction_id TEXT PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id),
@@ -189,7 +200,14 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
+    had_pending = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plaid_pending'").fetchone()
+    had_items = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plaid_items'").fetchone()
     conn.executescript(SCHEMA)
+    if had_items and not had_pending:
+        # Syncs before plaid_pending skipped pending rows, and a cursor never goes back to them: every
+        # Item reads its history again once (safe: a re-read stores nothing twice), bringing them in.
+        with conn:
+            conn.execute("UPDATE plaid_items SET cursor = NULL")
     added = {  # columns added after the first schema; older databases gain them here
         "accounts": {"color": "TEXT", "hidden": "INTEGER NOT NULL DEFAULT 0"},
         "transactions": {
@@ -267,7 +285,7 @@ def set_account_hidden(conn: sqlite3.Connection, account_id: int, hidden: bool) 
         raise ValueError(f"No account with id {account_id}.")
 
 
-ACCOUNT_TABLES = ("transactions", "balances", "investment_deposits", "holdings", "plaid_accounts")  # → accounts(id)
+ACCOUNT_TABLES = ("transactions", "balances", "plaid_pending", "investment_deposits", "holdings", "plaid_accounts")  # → accounts(id)
 
 
 def delete_account_rows(conn: sqlite3.Connection, account_id: int) -> None:
@@ -291,7 +309,7 @@ def delete_account_rows(conn: sqlite3.Connection, account_id: int) -> None:
 
 def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     """Delete an account and everything stored for it (ACCOUNT_TABLES: its transactions, balances,
-    Plaid deposits, holdings and Plaid link), in one transaction. Rules and other accounts stay;
+    pending rows, Plaid deposits, holdings and Plaid link), in one transaction. Rules and other accounts stay;
     their transfers paired with its rows are unpaired. Its Plaid login (Item) stays too: forgetting
     that is plaid_sync.delete_account's. Raises ValueError for an account that doesn't exist."""
     with conn:

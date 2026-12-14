@@ -9,6 +9,10 @@ one for each linked account every sync, and the user can type one in on an accou
   snapshot. The most recent snapshot is the one used.
 - Credit cards: the user types what they owe as a positive number; it's stored negative (a debt),
   the same sign as a purchase, so rolling and adding up work unchanged.
+- Pending transactions (plaid_sync.pending_cents): checking and savings add them, from the
+  snapshot's day on, so a pending paycheck counts as the bank's app shows it. Plaid's balance for
+  those is the posted one. A card's balance from the bank already has its pending charges, and an
+  investment's value isn't rolled, so neither adds them.
 - Investment accounts (Edward Jones): the value on D is the latest one entered on or before D.
   Nothing rolls forward, because markets move; the value keeps its own date.
 - Net worth adds every account's balance or value as of the latest date the app knows of (the
@@ -30,6 +34,7 @@ from money import db
 INVESTMENT = "investment"
 # The order the Overview lists accounts in under the net worth.
 ACCOUNT_ORDER = ("checking", "savings", "credit", "investment")
+WITH_PENDING = ("checking", "savings")  # the types whose balance adds pending transactions
 
 Account = Mapping  # an accounts row (sqlite3.Row) or anything with id, name and type
 
@@ -49,6 +54,7 @@ class Balance:
     cents: int | None  # None: no snapshot to work from
     as_of: date | None  # bank: the day asked about; investment: the date of the value used
     based_on: Snapshot | None  # the snapshot it comes from
+    pending_cents: int = 0  # pending transactions counted in `cents` (checking and savings only)
 
 
 @dataclass(frozen=True)
@@ -105,15 +111,22 @@ def bank_balance_on(snapshot: Snapshot, tx: pd.DataFrame, day: date) -> int:
     return snapshot.value_cents + later - undone
 
 
-def balance_on(account: Account, snapshots: Iterable[Snapshot], tx: pd.DataFrame, day: date) -> Balance:
+def balance_on(account: Account, snapshots: Iterable[Snapshot], tx: pd.DataFrame, day: date,
+               pending: Mapping[int, int] | None = None) -> Balance:
+    """`pending`: account id → its pending transactions' cents (plaid_sync.pending_cents), added to
+    a checking or savings balance on or after its snapshot's day."""
     own = _own(snapshots, account["id"])
+    waiting = 0
     if account["type"] == INVESTMENT:
         used = next((s for s in reversed(own) if s.as_of <= day), None)
         cents, as_of = (used.value_cents, used.as_of) if used else (None, None)
     else:
         used = own[-1] if own else None
         cents, as_of = (bank_balance_on(used, tx, day), day) if used else (None, None)
-    return Balance(account["id"], account["name"], account["type"], cents, as_of, used)
+        if used is not None and account["type"] in WITH_PENDING and day >= used.as_of:
+            waiting = (pending or {}).get(account["id"], 0)
+            cents += waiting
+    return Balance(account["id"], account["name"], account["type"], cents, as_of, used, waiting)
 
 
 def _last_transaction(tx: pd.DataFrame, account_id: int | None = None) -> date | None:
@@ -128,22 +141,24 @@ def latest_date(snapshots: Iterable[Snapshot], tx: pd.DataFrame) -> date | None:
     return max(days, default=None)
 
 
-def current_balance(account: Account, snapshots: Iterable[Snapshot], tx: pd.DataFrame) -> Balance:
+def current_balance(account: Account, snapshots: Iterable[Snapshot], tx: pd.DataFrame,
+                    pending: Mapping[int, int] | None = None) -> Balance:
     """An account's balance as of its own latest day: its last transaction or its newest snapshot."""
     own = _own(snapshots, account["id"])
     days = [s.as_of for s in own]
     if account["type"] != INVESTMENT and (last := _last_transaction(tx, account["id"])) is not None:
         days.append(last)
     day = max(days, default=date.today())
-    return balance_on(account, own, tx, day)
+    return balance_on(account, own, tx, day, pending)
 
 
-def net_worth(accounts: Iterable[Account], snapshots: Iterable[Snapshot], tx: pd.DataFrame) -> NetWorth:
+def net_worth(accounts: Iterable[Account], snapshots: Iterable[Snapshot], tx: pd.DataFrame,
+              pending: Mapping[int, int] | None = None) -> NetWorth:
     accounts, snapshots = list(accounts), list(snapshots)
     day = latest_date(snapshots, tx)
     if day is None:
         return NetWorth(None, None, (), tuple(a["name"] for a in accounts))
-    found = [balance_on(a, snapshots, tx, day) for a in accounts]
+    found = [balance_on(a, snapshots, tx, day, pending) for a in accounts]
     parts = tuple(b for b in found if b.cents is not None)
     missing = tuple(b.name for b in found if b.cents is None)
     total = sum(b.cents for b in parts) if parts else None

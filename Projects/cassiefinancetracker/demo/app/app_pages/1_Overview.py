@@ -63,7 +63,8 @@ def names(items: tuple[str, ...]) -> str:
 def net_worth_figure(nw: balances.NetWorth, accounts) -> None:
     """Everything added together, as of the latest day the app knows of, then each account's value on
     its own line (checking, savings, credit, investment), its name in the account's colour (`accounts`
-    are db.list_accounts' rows, which hold the colour chosen). It doesn't follow Show."""
+    are db.list_accounts' rows, which hold the colour chosen). It doesn't follow Show. Checking and
+    savings count their pending transactions, and a note says how much."""
     rows: list[tuple[str, str, str]] = []
     chosen = {a["id"]: a["color"] for a in accounts}
     if nw.total_cents is None:
@@ -80,6 +81,9 @@ def net_worth_figure(nw: balances.NetWorth, accounts) -> None:
             for p in balances.in_account_order(nw.parts)
         ]
         notes = [f"as of {fmt_day(nw.as_of)}"]
+        waiting = [p for p in balances.in_account_order(nw.parts) if p.pending_cents]
+        if waiting:
+            notes.append("Includes pending: " + ", ".join(f"{p.name} {fmt_money(p.pending_cents)}" for p in waiting) + ".")
         if nw.missing:
             notes.append(f"Not counted: {names(nw.missing)} (no balance yet). It comes in with the next sync; see the Accounts page.")
     st.markdown(theme.hero_html("Net worth", value, theme.current().net_worth, notes, rows), unsafe_allow_html=True)
@@ -337,6 +341,7 @@ with closing(db.connect()) as conn:  # the accounts the user hid are left out of
     # Except in working out the Portfolio's deposits: hiding a bank account doesn't change them.
     every_row, every_account = db.load_transactions(conn), db.list_accounts(conn)
     plaid_deposits, from_plaid = plaid_sync.load_deposits(conn), plaid_sync.deposits_from_plaid(conn)
+    pending = plaid_sync.pending_cents(conn)
     try:
         rule_list = rules.load_rules(conn, cats)
     except ValueError:
@@ -351,7 +356,7 @@ hidden = {a["id"] for a in every_account} - {a["id"] for a in accounts}
 flows = flows[~flows["account_id"].isin(hidden)]
 
 if accounts:
-    net_worth_figure(balances.net_worth(accounts, snapshots, df), accounts)
+    net_worth_figure(balances.net_worth(accounts, snapshots, df, pending), accounts)
 
 if df.empty:
     theme.callout(EMPTY)

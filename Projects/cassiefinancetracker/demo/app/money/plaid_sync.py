@@ -14,8 +14,10 @@
   and our sign (Plaid's positive amount is money out), changed rows are updated (a category the
   user set stays), removed rows are deleted and their transfer partners released, transfers are
   flagged as after an import, each linked account gets today's balance, and the cursor moves on
-  last. Pending rows wait until they post. A failed read writes nothing,
-  and the next sync starts again from the same cursor.
+  last. Pending rows of linked accounts wait apart, in `plaid_pending`, until they post: Plaid then
+  removes the pending row and adds a posted one naming it (`pending_transaction_id`), which takes
+  its place. Checking and savings balances count them (`pending_cents`). A failed read writes
+  nothing, and the next sync starts again from the same cursor.
 - On the cutover day a CSV row and a Plaid row can be one transaction. A Plaid row that finds an
   unmatched CSV row of its account with the same date and amount isn't stored: the CSV row keeps
   the Plaid row's id in `plaid_match` instead. So each CSV row covers one Plaid row however often
@@ -312,6 +314,35 @@ def _store_balances(conn: sqlite3.Connection, accounts: list[dict], links: dict[
     return written
 
 
+def _store_pending(conn: sqlite3.Connection, txns: Iterable[dict], links: dict[str, Link]) -> None:
+    """Pending rows of linked accounts into plaid_pending (a changed one replaces what's there); a
+    posted row clears its own id there and the pending row it names, if Plaid hasn't removed it yet."""
+    for txn in txns:
+        if txn.get("pending"):
+            link = links.get(txn["account_id"])
+            if link is None:
+                continue
+            _, day, amount, description, _, _ = _row(txn)
+            conn.execute(
+                "INSERT OR REPLACE INTO plaid_pending (transaction_id, account_id, date, amount_cents, description)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (txn["transaction_id"], link.account_id, day.isoformat(), amount, description),
+            )
+        else:
+            gone = [txn["transaction_id"]] + ([txn["pending_transaction_id"]] if txn.get("pending_transaction_id") else [])
+            conn.executemany("DELETE FROM plaid_pending WHERE transaction_id = ?", [(t,) for t in gone])
+
+
+def pending_cents(conn: sqlite3.Connection) -> dict[int, int]:
+    """Each app account's pending rows added up (our sign), as of its login's last sync; accounts
+    with none are left out."""
+    return {
+        account_id: total
+        for account_id, total in conn.execute(
+            "SELECT account_id, SUM(amount_cents) FROM plaid_pending GROUP BY account_id ORDER BY account_id")
+    }
+
+
 def sync_transactions(conn: sqlite3.Connection, plaid: Plaid, item: Item, today: date, now: datetime) -> SyncResult:
     """Bring one Item's transactions and balances up to date (see the module docstring). Raises
     PlaidError, having written nothing, when Plaid can't be read; recording that is the caller's."""
@@ -335,6 +366,8 @@ def sync_transactions(conn: sqlite3.Connection, plaid: Plaid, item: Item, today:
             else:  # not stored yet: it's new to us, cutover rules and all
                 added += _insert(conn, txn, link, batch_id)
         removed = _remove(conn, changes.removed)
+        conn.executemany("DELETE FROM plaid_pending WHERE transaction_id = ?", [(t,) for t in changes.removed])
+        _store_pending(conn, changes.added + changes.modified, links)
         transfers.flag_transfers(conn, batch_id)
         snapshots = _store_balances(conn, accounts, links, today)
         conn.execute(
