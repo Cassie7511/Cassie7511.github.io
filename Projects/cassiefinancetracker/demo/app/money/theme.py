@@ -65,11 +65,12 @@ DARK_PALETTE: dict[str, str] = {
 # links stay cherry blossom, buttons stay lavender (the VS Code light theme's deep violet), income
 # sage, and so on; "white", the brightest text on dark, is the near-black there.
 LIGHT_PALETTE: dict[str, str] = {
-    # Cream (the user's choice 2026-12-10), warmer than the VS Code light theme's paper (#faf8f5);
-    # the cards are still one step darker than the page, as that theme's chrome (the user's choice).
-    "bg": "#fcf7ea",
-    "surface": "#f5eedc",
-    "border": "#e6dcc4",
+    # Cream (the user's choice 2026-12-10), dialled back toward the VS Code light theme's paper
+    # (#faf8f5 / chrome #f1eeea / border #e3ded8) on 2026-12-14, still a touch warmer than it; the
+    # cards are still one step darker than the page, as that theme's chrome (the user's choice).
+    "bg": "#fbf8f1",
+    "surface": "#f3eee4",
+    "border": "#e4ddcf",
     "text": "#2b2b30",
     "muted": "#6b6b73",
     "white": "#141417",
@@ -658,19 +659,29 @@ def _toggle(to: Mode) -> None:
         db.set_meta(conn, _META_KEY, to)
 
 
+def early_css() -> None:
+    """The look's CSS, as the very first thing app.py draws, before the login, the database or the
+    sidebar: until it's in, Streamlit shows its own sidebar open at full width, and the page would
+    flash that layout before the icon rail (the user's report, 2026-12-14). The look is the one
+    Streamlit's theme is set to (theme.base), which apply_theme keeps in step with the stored mode,
+    rerunning at once when it changes, so the rerun draws the right one."""
+    mode: Mode = "light" if st_config.get_option("theme.base") == "light" else "dark"
+    st.markdown(f"<style>{LOOKS[mode].css}</style>", unsafe_allow_html=True)
+
+
 def apply_theme(conn) -> None:
-    """app.py calls this on every run, before the launch sync and the page, so nothing draws
-    unstyled while Plaid syncs. The pages don't call it again.
+    """app.py calls this on every run, after early_css (which drew the CSS) and before the launch
+    sync and the page. The pages don't call it again.
 
     It draws in the mode stored in `conn`'s database. When Streamlit's own theme isn't that mode
     yet (just after the toggle, or the first run after a restart in light mode) it sets it and
-    reruns at once: Streamlit sends its theme at the start of a run, so only the next run carries it."""
+    reruns at once: Streamlit sends its theme at the start of a run, so only the next run carries it,
+    and early_css with it."""
     look = LOOKS[stored_mode(conn)]
     if _sync_streamlit_theme(look):
         st.rerun()
     st.session_state[_MODE_STATE] = look.mode
     register_plotly_template(look)
-    st.markdown(f"<style>{look.css}</style>", unsafe_allow_html=True)
     theme_toggle(look.mode)
 
 

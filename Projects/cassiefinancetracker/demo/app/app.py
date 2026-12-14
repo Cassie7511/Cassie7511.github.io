@@ -13,6 +13,9 @@ ICON = Path(__file__).parent / "assets" / "icon.png"  # the Night Sakura keycap 
 # Streamlit gives it, and hides its collapse and expand buttons. "auto" keeps Streamlit's own sidebar
 # closed on a narrow window, rather than opening it over the page on every load.
 st.set_page_config(page_title="FinanceTracker", page_icon=str(ICON), layout="wide", initial_sidebar_state="auto")
+# The CSS first of all, so no page ever draws without it: Streamlit's own wide sidebar showed for a
+# moment before the icon rail otherwise.
+theme.early_css()
 # The login (money/login_ui.py) before anything opens a database or syncs: off in the demo.
 if not login_ui.gate():
     st.stop()
@@ -39,8 +42,8 @@ pages = {
                      default=first_page == "accounts")],
 }
 page = st.navigation(pages)  # draws the sidebar, so it's there while Plaid syncs
-# Before the sync: until the CSS is in, the sidebar shows unstyled at full width. It draws in the
-# look picked with the light/dark toggle it adds at the sidebar's bottom left (stored in the database).
+# Before the sync: the look picked with the light/dark toggle it adds at the sidebar's bottom left
+# (stored in the database); a change of look reruns at once, and early_css draws the new one.
 with closing(db.connect()) as conn:
     theme.apply_theme(conn)
 # Above the theme toggle on every version, the demos too (the user's call 2026-12-14): a placeholder
