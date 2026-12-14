@@ -5,8 +5,9 @@ cards, then Investments; hidden accounts' cards come after them, behind Show hid
 Bank and credit card accounts come only through Plaid (money/plaid_ui.py: Sync now,
 Connect with Plaid, and on a linked card its last sync and Reconnect); there's no CSV import and
 no import history (both removed 2026-12-03). A bank or credit card account has its balance; an
-investment account (Edward Jones, added here by hand until Plaid brings it) has its values instead,
-and Connect with Plaid on its card (plaid_ui.card_connect) to bring it.
+investment account has its values instead, which come only from Plaid: there's no adding one or
+typing its value by hand (removed 2026-12-13). An older hand-added one that isn't linked keeps its
+past values and has Connect with Plaid on its card (plaid_ui.card_connect).
 Under the title, the My real banks | Practice switch (money/workspace.py), once a Sandbox key is in.
 At the bottom, Disconnect and delete (plaid_ui.disconnect_section), which finishes on the next run
 before the database is opened (plaid_ui.finish_delete)."""
@@ -25,7 +26,6 @@ from money.plaid_client import PlaidError
 from money.totals import fmt_day, fmt_money
 
 PAGE_FLASH = "accounts_flash"
-INVESTMENT_INSTITUTION = "Edward Jones"  # the Add form's default institution
 LATEST = 5  # a linked card lists only its newest snapshots: Plaid adds one every sync
 CHECK = ":material/check:"  # marks the account's colour in its colour box's menu
 # The Overview's session state that can name an account: its Portfolio pick, and that picker's own key.
@@ -37,16 +37,14 @@ def meta_line(text: str) -> str:
 
 
 def balance_line(account: sqlite3.Row, current: balances.Balance, linked: bool = False) -> str:
-    """The card's current balance (or value), or that there isn't one yet. A `linked` investment's
-    card has no form to type a value into: Plaid brings it."""
+    """The card's current balance (or value), or that there isn't one yet. An investment's value
+    only ever comes from Plaid."""
     investment = account["type"] == balances.INVESTMENT
     if current.cents is None:
-        if investment and linked:
-            return meta_line("No value yet. Plaid fills in its value each sync.")
-        return meta_line(
-            "No value yet. Enter one below so it counts toward your net worth." if investment
-            else "No balance yet. Set one below so this account counts toward your net worth."
-        )
+        if investment:
+            return meta_line("No value yet. Plaid fills in its value each sync." if linked
+                             else "No value yet. Connect it with Plaid to bring its value in.")
+        return meta_line("No balance yet. Set one below so this account counts toward your net worth.")
     label = "Value" if investment else ("Owed" if account["type"] == "credit" else "Balance")
     amount = fmt_money(balances.entered_cents(account["type"], current.cents))
     return (
@@ -59,21 +57,17 @@ def balance_line(account: sqlite3.Row, current: balances.Balance, linked: bool =
 
 
 def balance_form(conn: sqlite3.Connection, account: sqlite3.Row, default_day: date, flash_key: str) -> None:
-    """Amount + "as of" day. Bank accounts need one; an investment gets a new value now and then
-    (only one that isn't linked to Plaid: Plaid fills a linked one's in each sync)."""
+    """Amount + "as of" day, for a bank or credit card account (an investment's values come only
+    from Plaid)."""
     aid, kind, institution = account["id"], account["type"], account["institution"]
-    investment = kind == balances.INVESTMENT
-    label = "Value" if investment else ("Amount owed" if kind == "credit" else "Balance")
+    label = "Amount owed" if kind == "credit" else "Balance"
     what = label.lower()
     with st.form(f"balance-form-{aid}", clear_on_submit=True, border=False):
         amount_col, day_col, save_col = st.columns([3, 2, 2], vertical_alignment="bottom")
         amount = amount_col.text_input(label, key=f"balance-amount-{aid}", placeholder="1,234.56")
         day = day_col.date_input("As of", value=default_day, key=f"balance-day-{aid}", format="MM/DD/YYYY")
-        saved = save_col.form_submit_button(f"Save {'value' if investment else 'balance'}", key=f"balance-save-{aid}")
-    if investment:
-        st.caption(f"Its total value on that day, from your {institution} statement or the website. "
-                   "You enter values by hand for now; statement import comes later.")
-    elif kind == "credit":
+        saved = save_col.form_submit_button("Save balance", key=f"balance-save-{aid}")
+    if kind == "credit":
         st.caption(f"What you owed at the end of that day, as {institution} shows it. "
                    "The app works out every other day from this account's transactions.")
     else:
@@ -255,10 +249,8 @@ def account_card(
         plaid_ui.card_status(conn, plaid_view, aid, flash_key)
 
         if investment:
-            if not linked:  # a linked one's values come from Plaid
-                plaid_ui.card_connect(plaid_view, aid, name)  # until Plaid brings it
-                with st.expander("Update value", expanded=not own):
-                    balance_form(conn, account, date.today(), flash_key)
+            if not linked:  # an older hand-added one: its values can only come from Plaid now
+                plaid_ui.card_connect(plaid_view, aid, name)
             if own:
                 with st.expander(f"Past values ({len(own)})"):
                     if linked:
@@ -301,31 +293,6 @@ def account_sections(conn: sqlite3.Connection, accounts: list[sqlite3.Row], plai
         section("Hidden accounts", hidden)
 
 
-def add_account_section(conn: sqlite3.Connection) -> None:
-    """An investment account whose value the user types in (Edward Jones, until Plaid brings it).
-    Bank and credit card accounts come only from Connect with Plaid."""
-    with st.expander("Add an investment account"):
-        with st.form("add_account", clear_on_submit=True, border=False):
-            name = st.text_input("Account name", key="acct_name", placeholder="Edward Jones")
-            institution = st.text_input("Institution", value=INVESTMENT_INSTITUTION, key="acct_institution")
-            submitted = st.form_submit_button("Add account", key="acct_submit")
-        st.caption("For an investment account Plaid doesn't bring yet: you enter its value now and then, "
-                   "from a statement or the website. Bank accounts and credit cards come in through "
-                   "Connect with Plaid.")
-        if submitted:
-            if not name.strip():
-                theme.callout("Account name is required.", "error")
-                return
-            try:
-                db.add_account(conn, name.strip(), balances.INVESTMENT, institution.strip() or INVESTMENT_INSTITUTION,
-                               source="statement")
-            except ValueError as err:
-                theme.callout(str(err), "error")
-                return
-            theme.set_flash(PAGE_FLASH, f"Added {name.strip()}. Enter its value in its card.")
-            st.rerun()
-
-
 st.title("Accounts")
 plaid_ui.finish_delete()  # a Disconnect and delete pressed on the last run: before anything opens the database
 workspace.switch()  # My real banks | Practice, once a Sandbox key is filled in
@@ -340,7 +307,6 @@ with closing(db.connect()) as conn:
     if accounts:
         account_sections(conn, accounts, plaid_view)
     else:
-        theme.callout("Connect your bank accounts and credit cards with Connect with Plaid above. An investment "
-                      "account Plaid doesn't bring yet, such as Edward Jones, you can add below.")
-    add_account_section(conn)
+        theme.callout("Connect your bank accounts, credit cards and investment accounts with Connect with "
+                      "Plaid above.")
     plaid_ui.disconnect_section(conn, plaid_view)

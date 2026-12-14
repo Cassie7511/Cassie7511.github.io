@@ -136,8 +136,8 @@ def portfolio_section(accounts, snapshots, flows: pd.DataFrame) -> None:
     balances.deposits'; a row that's no one account's counts only in All."""
     if balances.portfolio(accounts, snapshots, flows, "All") is None:
         theme.callout(
-            "No investment values yet. Add an investment account, such as Edward Jones, "
-            "and its values on the Accounts page."
+            "No investment values yet. Connect an investment account, such as Edward Jones, "
+            "on the Accounts page."
         )
         return
     picked = account_pick(accounts, snapshots)
