@@ -5,7 +5,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from money import auth, db, login_ui, plaid_demo, plaid_ui, theme, workspace
+from money import db, login_ui, plaid_demo, plaid_ui, theme, workspace
 
 ICON = Path(__file__).parent / "assets" / "icon.png"  # the Night Sakura keycap with 夜 (night)
 
@@ -43,8 +43,9 @@ page = st.navigation(pages)  # draws the sidebar, so it's there while Plaid sync
 # look picked with the light/dark toggle it adds at the sidebar's bottom left (stored in the database).
 with closing(db.connect()) as conn:
     theme.apply_theme(conn)
-if auth.required():  # above the theme toggle: a placeholder for the account menu, faded, not yet a button
-    st.sidebar.button("My account", key=theme.ACCOUNT_KEY, icon=":material/account_circle:", disabled=True)
+# Above the theme toggle on every version, the demos too (the user's call 2026-12-14): a placeholder
+# for the account menu, faded, not yet a button.
+st.sidebar.button("My account", key=theme.ACCOUNT_KEY, icon=":material/account_circle:", disabled=True)
 if plaid_demo.running():  # money demo: Demo Data above everything else on every page
     st.markdown(theme.mode_banner_html("demo"), unsafe_allow_html=True)
 elif current_workspace == "practice":  # the same place in the Practice workspace: Plaid's test bank

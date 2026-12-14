@@ -55,8 +55,9 @@ def category_for(plaid_category: str | None, confidence: str | None) -> str | No
 
 def suggestion(plaid_category: str | None) -> str | None:
     """Our category for Plaid's at any confidence, rows with none included: only a guess, which the
-    Transactions page's To sort offers and never applies by itself. None when it isn't one we map."""
-    if not plaid_category:
+    Transactions page's To sort offers and never applies by itself. None when it isn't one we map,
+    or there's none (None, or NaN: pandas 3 reads a missing text value as NaN)."""
+    if not isinstance(plaid_category, str) or not plaid_category:
         return None
     if plaid_category in DETAILED:
         return DETAILED[plaid_category]

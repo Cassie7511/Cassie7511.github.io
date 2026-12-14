@@ -4,6 +4,7 @@ flag, save, and optionally remember a category as a rule for every transaction l
 
 import hashlib
 import html
+import re
 import sqlite3
 from contextlib import closing
 
@@ -71,6 +72,11 @@ def remember_offers(conn: sqlite3.Connection, cats: Categories) -> None:
                 st.rerun()
 
 
+def plain(text: str) -> str:
+    """Text shown as itself in st.caption, which reads Markdown: GRUBHUB*PHO isn't italics."""
+    return re.sub(r"([\\`*_{}\[\]<>()#+\-.!|~$])", r"\\\1", text)
+
+
 def date_span(first, last) -> str:
     if first.date() == last.date():
         return fmt_day(first.date())
@@ -106,7 +112,7 @@ def sort_card(conn: sqlite3.Connection, cats: Categories, g: sorting.Group, rows
         if just_these or not g.patterns:
             note += f"Sets {'this transaction' if g.count == 1 else f'these {g.count} transactions'}; saves no rule."
         else:
-            saves = ", ".join(g.patterns)
+            saves = ", ".join(plain(p) for p in g.patterns)
             note += f"Saves {'a rule' if len(g.patterns) == 1 else f'{len(g.patterns)} rules'}: {saves}. " \
                     "Past and future charges from it are sorted too."
         st.caption(note)

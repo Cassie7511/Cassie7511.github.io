@@ -259,7 +259,7 @@ _CSS = Template(
   }
   /* The light/dark toggle sits at the bottom left, its icon in line with the page icons above. */
   .stApp .st-key-$toggle { position: absolute; left: 0.75rem; bottom: 1rem; width: max-content; }
-  /* My account (app.py, only when there's a login) sits just above it, styled the same, faded:
+  /* My account (app.py, on every version, the demos too) sits just above it, styled the same, faded:
      a placeholder that doesn't open yet. */
   .stApp .st-key-$account { position: absolute; left: 0.75rem; bottom: 3.5rem; width: max-content; }
   /* One behaviour, not two: no collapse («) or expand (») button, no drag-to-resize edge. */
