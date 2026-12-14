@@ -19,7 +19,8 @@ from __future__ import annotations
 import html
 import time
 from collections.abc import Sequence
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from string import Template
 from typing import Any, Literal
@@ -183,6 +184,10 @@ INVESTMENT_VALUE = _p["mint"]  # a color no other Overview tile wears
 CATEGORICAL = _categorical(_p)
 OTHER = _p["muted"]  # a breakdown's folded tail, "Other"
 FONT_STACK = '"Segoe UI", system-ui, sans-serif'
+# The site's code font, as the web demo's loading screen uses it (tools/build_web_demo.py's #loading).
+# The app loads no web fonts (nothing leaves the PC but Plaid's calls), so where IBM Plex Mono isn't
+# installed this is Consolas.
+MONO_STACK = '"IBM Plex Mono", Consolas, monospace'
 
 
 def _callout_colors(p: dict[str, str]) -> dict[str, str]:
@@ -884,6 +889,31 @@ def hero_html(label: str, value: str, color: str, notes: list[str], rows: Sequen
         f"{''.join(note_html(n) for n in notes[:1])}{rows_html}{''.join(note_html(n) for n in notes[1:])}"
         "</div>"
     )
+
+
+def loading_html(text: str) -> str:
+    """A full-page loading screen like the web demo's while it starts: the text centred, in pink, in
+    the site's code font, on the page's own background. Its trailing dots or ellipsis become "..."
+    as the demo writes them. Inline styles, so it looks right before the theme's CSS is in."""
+    p = palette()
+    style = (
+        "position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;"
+        f"padding:0 24px;background:{p['bg']};color:{p['pink']};"
+        f"font:400 15px/1.5 {MONO_STACK.replace(chr(34), chr(39))};text-align:center"
+    )
+    shown = text.rstrip(".… ") + "..."
+    return f'<div class="ns-loading" style="{style}">{html.escape(shown, quote=False)}</div>'
+
+
+@contextmanager
+def loading(text: str) -> Iterator[None]:
+    """st.spinner's stand-in for the Plaid syncs: loading_html while the block runs, gone after."""
+    box = st.empty()
+    box.markdown(loading_html(text), unsafe_allow_html=True)
+    try:
+        yield
+    finally:
+        box.empty()
 
 
 Kind = Literal["note", "warn", "error"]

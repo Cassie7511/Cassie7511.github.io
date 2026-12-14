@@ -222,7 +222,7 @@ def sync_now(conn: sqlite3.Connection, view: PlaidView, flash_key: str) -> None:
     if view.plaid is None or not view.items:
         return
     if st.button("Sync now", key="plaid-sync-now"):
-        with st.spinner("Syncing with Plaid…"):
+        with theme.loading("Syncing with Plaid…"):
             messages = plaid_sync.sync_messages(conn, view.plaid)
         theme.set_flash(flash_key, messages)
         st.rerun()
@@ -653,7 +653,7 @@ def _finished(
     _forget_link()
     if "item_id" in pending:  # finish_link's check is lenient: a sync shows whether the login really works again
         st.session_state.pop(_accounts_failed_key(pending["item_id"]), None)  # an unmatched one asks again
-        with st.spinner("Syncing with Plaid…"):
+        with theme.loading("Syncing with Plaid…"):
             theme.set_flash(flash_key, plaid_sync.sync_messages(conn, plaid))
     else:
         st.session_state[_accounts_key(finished.item_id)] = finished.accounts
@@ -770,7 +770,7 @@ def matching_form(conn: sqlite3.Connection, plaid: Plaid, item: Item, pending: d
     st.session_state.pop(_accounts_key(item.item_id), None)
     st.session_state.pop(CONNECT_FOR, None)
     tracked = sum(choice is not None for choice in choices.values())
-    with st.spinner("Syncing with Plaid…"):
+    with theme.loading("Syncing with Plaid…"):
         messages = plaid_sync.sync_messages(conn, plaid)
     linked = f"Linked {tracked} account{'s' if tracked != 1 else ''} from {item.institution}."
     theme.set_flash(flash_key, [(linked, "note"), *messages])
@@ -804,7 +804,7 @@ def launch_sync() -> None:
         if plaid is not None and not sandbox_on_real_data(plaid):
             with closing(db.connect()) as conn:
                 if plaid_sync.list_items(conn):
-                    with st.spinner("Syncing with Plaid…"):
+                    with theme.loading("Syncing with Plaid…"):
                         theme.set_flash(LAUNCH_FLASH, plaid_sync.sync_messages(conn, plaid))
     theme.show_flash(LAUNCH_FLASH)
 
