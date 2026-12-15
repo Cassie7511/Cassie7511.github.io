@@ -287,8 +287,8 @@ def add_email(account: Account, email: str) -> Account:
 
 
 def change_password(account: Account, old: str, new: str) -> Account:
-    """A new password for the account; its data key, and so its databases, stay as they are.
-    Raises ValueError for a wrong current password or a short new one."""
+    """A new password for the account; its data key, and so its databases, stay as they are. A
+    pending reset link stops working. Raises ValueError for a wrong current password or a short new one."""
     _check_password(new)
     with _REGISTRY_LOCK:
         data = _load()
@@ -299,6 +299,7 @@ def change_password(account: Account, old: str, new: str) -> Account:
         if user is None or user["id"] != account.id or _unlock(user, old) != account.key:
             raise ValueError("The current password is wrong.")
         user.update(_password_fields(new, account.key))
+        user.pop("reset", None)  # a link sent before the change no longer works
         _save(data)
     return account
 
