@@ -25,7 +25,7 @@ fixture stands in for it.
   and the page says so.
 - When Plaid can't send a new connection's accounts, the failure is remembered for the browser
   session: Try again asks again, and when the bank wants a new login, Reconnect is offered there.
-- Plaid's keys are pasted into Connect with Plaid (keys_form), which writes them into .env; Plaid is
+- Plaid's keys are pasted into Connect with Plaid (keys_form), which writes them into the signed-in account's settings (else .env); Plaid is
   set up on the rerun. Without keys Connect with Plaid is open and asks for them; in Real with no
   Production secret it asks for that one. Once Plaid works, Change Plaid keys sits at the end, and
   opens, Connect with Plaid with it, when Plaid answers INVALID_API_KEYS; what's said then (here and
@@ -62,7 +62,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from money import db, plaid_client, plaid_demo, plaid_link, plaid_sync, theme
+from money import account_settings, db, plaid_client, plaid_demo, plaid_link, plaid_sync, theme
 from money.plaid_client import Plaid, PlaidError
 from money.plaid_sync import Item, Link
 from money.totals import fmt_day
@@ -78,6 +78,12 @@ SKIP = "skip"  # a matching choice: don't track (save_links' None)
 CHOICE_LABELS = {plaid_link.NEW: "Add as a new account", SKIP: "Don't track"}
 
 SETUP_INTRO = "Add your Plaid keys to connect banks. They're saved in the .env file in this folder, on this PC only."
+ACCOUNT_SETUP_INTRO = "Add your Plaid keys to connect banks. They're saved in your account, encrypted, on this PC only."
+
+
+def setup_intro() -> str:
+    """Signed in to an account, the keys go into its settings (money/account_settings.py), else .env."""
+    return ACCOUNT_SETUP_INTRO if account_settings.active() else SETUP_INTRO
 HOW_TO_KEYS = (
     "Sign up free at https://dashboard.plaid.com, then Developers → Keys. Your Sandbox secret works straight away, "
     "for Practice.\n\n"
@@ -378,7 +384,7 @@ def add_keys() -> None:
             theme.callout(REAL_NEEDS_PRODUCTION)
             keys_form(first_time=False)
             return
-    theme.callout(SETUP_INTRO)
+    theme.callout(setup_intro())
     keys_form(first_time=True)
     with st.expander("How to get Plaid keys"):
         st.markdown(HOW_TO_KEYS)
@@ -411,8 +417,9 @@ def keys_form(first_time: bool) -> None:
     else:
         try:
             plaid_client.save_keys(client_id, sandbox, production)
-        except OSError as error:  # a read-only .env, say; save_keys is all or nothing, so nothing changed
-            theme.set_flash(KEYS_FLASH, [(f"Couldn't save your keys to .env ({type(error).__name__}).", "error")])
+        except (OSError, *db.Error) as error:  # a read-only .env, say; save_keys is all or nothing, so nothing changed
+            where = "your account" if account_settings.active() else ".env"
+            theme.set_flash(KEYS_FLASH, [(f"Couldn't save your keys to {where} ({type(error).__name__}).", "error")])
         else:
             st.session_state.pop(KEYS_REJECTED, None)
             theme.set_flash(CONNECT_FLASH, SAVED_KEYS)

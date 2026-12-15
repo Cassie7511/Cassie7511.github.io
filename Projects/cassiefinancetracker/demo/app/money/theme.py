@@ -1004,6 +1004,18 @@ def mode_banner_html(mode: str) -> str:
     )
 
 
+def backup_banner_html(folder: str) -> str:
+    """The banner above every page while the signed-in account's unencrypted copy from before
+    accounts (money/migrate.py) is still on disk: in pink, as it asks for something."""
+    note = f"Your data from before accounts is still in data/{folder}, unencrypted. Delete that folder once you've checked the app."
+    return (
+        f'<div class="ns-callout ns-backup" style="--ns-accent:{palette()["pink"]}">'
+        "<strong>Old unencrypted copy</strong>"
+        f'<span class="ns-demo-note">{html.escape(note, quote=False)}</span>'
+        "</div>"
+    )
+
+
 def demo_banner_html() -> str:
     """The banner above every page in `money demo`."""
     return mode_banner_html("demo")

@@ -33,7 +33,7 @@ from typing import Literal
 import pandas as pd
 import yaml
 
-from money import db, plaid_categories, transfers
+from money import account_settings, db, plaid_categories, transfers
 from money.categories import Categories, load_yaml
 from money.import_wf import normalize_description
 
@@ -93,13 +93,26 @@ def load_file_rules(path: Path, cats: Categories, source: str = "default") -> li
     """Rules from a YAML file: `rules:` is a list of {match: text | regex: pattern, category, direction}."""
     if not path.exists():
         return []
+    return load_text_rules(path.read_text(encoding="utf-8"), path.name, cats, source)
+
+
+def local_rules(cats: Categories) -> list[Rule]:
+    """The personal rules: the signed-in account's own (its settings), else rules.local.yaml's."""
+    if account_settings.active():
+        text = account_settings.get(account_settings.LOCAL_RULES) or ""
+        return load_text_rules(text, "Your own rules", cats, source="local")
+    return load_file_rules(local_rules_path(), cats, source="local")
+
+
+def load_text_rules(text: str, name: str, cats: Categories, source: str = "default") -> list[Rule]:
+    """Rules from YAML text, as load_file_rules reads a file; `name` says where in errors."""
     try:
-        data = load_yaml(path.read_text(encoding="utf-8")) or {}
+        data = load_yaml(text) or {}
     except yaml.YAMLError as err:
-        raise ValueError(f"{path.name} isn't valid YAML ({err}). Text with # or : needs quotes.") from None
+        raise ValueError(f"{name} isn't valid YAML ({err}). Text with # or : needs quotes.") from None
     loaded = []
     for n, item in enumerate(data.get("rules") or [], start=1):
-        where = f"{path.name}, rule {n}"
+        where = f"{name}, rule {n}"
         if not isinstance(item, dict) or not ({"match", "regex"} & item.keys()) or "category" not in item:
             raise ValueError(f"{where}: needs `match:` (or `regex:`) and `category:`")
         kind: Match = "regex" if "regex" in item else "contains"
@@ -126,7 +139,7 @@ def load_rules(conn: sqlite3.Connection, cats: Categories) -> list[Rule]:
     ]
     return (
         remembered
-        + load_file_rules(local_rules_path(), cats, source="local")
+        + local_rules(cats)
         + load_file_rules(DEFAULT_RULES_PATH, cats, source="default")
     )
 

@@ -7,6 +7,13 @@ Without it the app is in workspace mode, with two databases under `data/`:
 
 The current workspace lives in a ContextVar. It starts as Real in every thread that hasn't picked
 one, so scripts and tools that never pick one use `data/money.db`, as they always have.
+
+Accounts (money/auth.py): once a run has signed in (`use_account`), the workspaces are that account's
+files instead, `data/accounts/<id>/money.db` and `practice.db`, beside its `settings.db`, all
+encrypted with SQLCipher under the account's data key. `connect` opens any file inside the account's
+folder with the key. Everything else (MONEY_DB: tests, the demos, scratch DBs) is plain sqlite3, and
+the web demo runs without sqlcipher3 installed. Catch `db.Error` / `db.IntegrityError`, which cover
+both drivers, never `sqlite3.Error`.
 """
 
 from __future__ import annotations
@@ -15,9 +22,15 @@ import numbers
 import os
 import re
 import sqlite3
+from contextlib import closing
 from contextvars import ContextVar
 from datetime import date, datetime
 from pathlib import Path
+
+try:  # not in the web demo's browser (Pyodide), which never opens an account
+    from sqlcipher3 import dbapi2 as _cipher
+except ImportError:  # pragma: no cover
+    _cipher = None
 
 import pandas as pd
 
@@ -151,10 +164,59 @@ CREATE TABLE IF NOT EXISTS holdings (
 """
 
 
+Error: tuple[type[Exception], ...] = (sqlite3.Error,) + ((_cipher.Error,) if _cipher else ())
+IntegrityError: tuple[type[Exception], ...] = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
+
 DATA_DIR = PROJECT_ROOT / "data"
-REAL_DB_PATH = DATA_DIR / "money.db"
+REAL_DB_PATH = DATA_DIR / "money.db"  # without an account: the plain files of before 2026-12-15
 WORKSPACES: tuple[str, ...] = ("real", "practice")
+WORKSPACE_FILES = {"real": "money.db", "practice": "practice.db"}
 _workspace: ContextVar[str] = ContextVar("workspace", default="real")
+_account: ContextVar[tuple[str, bytes] | None] = ContextVar("account", default=None)
+
+
+def accounts_dir() -> Path:
+    return DATA_DIR / "accounts"
+
+
+def account_dir(account_id: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{16}", account_id):
+        raise ValueError(f'"{account_id}" is not an account id.')
+    return accounts_dir() / account_id
+
+
+def use_account(account_id: str | None, key: bytes | None = None) -> None:
+    """Open the signed-in account's files from now on, in this thread (its context) only; None for
+    none (the plain files, as before accounts)."""
+    if account_id is None:
+        _account.set(None)
+        return
+    account_dir(account_id)  # checks the id
+    if not key or len(key) != 32:
+        raise ValueError("An account needs its 32-byte key.")
+    _account.set((account_id, key))
+
+
+def current_account() -> str | None:
+    found = _account.get()
+    return found[0] if found else None
+
+
+def settings_path() -> Path:
+    """The signed-in account's settings.db (its Plaid keys, its own rules). Raises without one."""
+    found = _account.get()
+    if found is None:
+        raise RuntimeError("No account is signed in.")
+    return account_dir(found[0]) / "settings.db"
+
+
+def key_for(path: Path) -> bytes | None:
+    """The account's key when `path` is one of the signed-in account's files."""
+    found = _account.get()
+    if found is None:
+        return None
+    folder = account_dir(found[0]).resolve()
+    return found[1] if folder in Path(path).resolve().parents else None
 
 
 def _check_workspace(name: str) -> None:
@@ -166,6 +228,9 @@ def workspace_path(name: str) -> Path:
     """A workspace's database file. It reads DATA_DIR and REAL_DB_PATH when called, so a test that
     points them elsewhere moves both workspaces."""
     _check_workspace(name)
+    found = _account.get()
+    if found is not None:
+        return account_dir(found[0]) / WORKSPACE_FILES[name]
     return REAL_DB_PATH if name == "real" else DATA_DIR / "practice.db"
 
 
@@ -191,11 +256,69 @@ def default_db_path() -> Path:
     return Path(override) if override else workspace_path(current_workspace())
 
 
+def open_raw(path: Path | str, key: bytes | None = None, readonly: bool = False) -> sqlite3.Connection:
+    """A connection with rows by name and nothing else: no schema. With `key`, an encrypted
+    (SQLCipher) one, checked at once: a wrong key, or a file that isn't encrypted with it, raises
+    one of `Error`. `readonly` never creates a missing file."""
+    if str(path) == ":memory:":
+        target, uri = ":memory:", False
+    elif readonly:
+        target, uri = f"{Path(path).resolve().as_uri()}?mode=ro", True
+    else:
+        target, uri = str(path), False
+    if key is None:
+        conn = sqlite3.connect(target, uri=uri)
+        conn.row_factory = sqlite3.Row
+        return conn
+    if _cipher is None:  # pragma: no cover
+        raise RuntimeError("sqlcipher3 isn't installed: run money.cmd once to install it.")
+    conn = _cipher.connect(target, uri=uri)
+    try:
+        conn.execute("PRAGMA cipher_log_level = NONE")  # a wrong key is an exception, not stderr lines
+        conn.execute(f"PRAGMA key = \"x'{key.hex()}'\"")  # a raw key: no KDF on every connect
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    except BaseException:
+        conn.close()
+        raise
+    conn.row_factory = _cipher.Row
+    return conn
+
+
+def encrypt_copy(source: Path, target: Path, key: bytes) -> None:
+    """Copy the plain database `source` into a new encrypted one at `target` (SQLCipher's
+    sqlcipher_export), then check every table has as many rows in both. Raises RuntimeError when
+    they differ or `target` exists; the source is never changed."""
+    if _cipher is None:  # pragma: no cover
+        raise RuntimeError("sqlcipher3 isn't installed: run money.cmd once to install it.")
+    if target.exists():
+        raise RuntimeError(f"{target.name} is there already.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    conn = _cipher.connect(str(source))
+    try:
+        conn.execute(f"ATTACH DATABASE ? AS encrypted KEY \"x'{key.hex()}'\"", (str(target),))
+        conn.execute("SELECT sqlcipher_export('encrypted')")
+        conn.execute("DETACH DATABASE encrypted")
+    finally:
+        conn.close()
+    with closing(open_raw(source, readonly=True)) as plain, closing(open_raw(target, key)) as copy:
+        tables = [r[0] for r in plain.execute("SELECT name FROM sqlite_master WHERE type = 'table'"
+                                              " AND name NOT LIKE 'sqlite_%'")]
+        for table in tables:
+            quoted = '"' + table.replace('"', '""') + '"'
+            want = plain.execute(f"SELECT count(*) FROM {quoted}").fetchone()[0]
+            got = copy.execute(f"SELECT count(*) FROM {quoted}").fetchone()[0]
+            if want != got:
+                raise RuntimeError(f"The encrypted copy of {source.name} lost rows in {table}.")
+
+
 def connect(path: Path | None = None) -> sqlite3.Connection:
+    """The database at `path` (default: MONEY_DB, else the current workspace's), with the schema.
+    One of the signed-in account's files opens encrypted with its key."""
     path = Path(path) if path is not None else default_db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
+    key = key_for(path) if str(path) != ":memory:" else None
+    if str(path) != ":memory:":
+        path.parent.mkdir(parents=True, exist_ok=True)
+    conn = open_raw(path, key)
     conn.execute("PRAGMA foreign_keys = ON")
     init_schema(conn)
     return conn
@@ -255,7 +378,7 @@ def add_account(
                 "INSERT INTO accounts (institution, name, type, source) VALUES (?, ?, ?, ?)",
                 (institution, name, type, source),
             )
-    except sqlite3.IntegrityError as err:
+    except IntegrityError as err:
         if "UNIQUE" in str(err):
             raise ValueError(f'An account named "{name}" already exists.') from err
         raise ValueError(f'"{type}" is not an account type. Use one of: {", ".join(ACCOUNT_TYPES)}.') from err
@@ -439,7 +562,7 @@ def set_balance(conn: sqlite3.Connection, account_id: int, as_of: date | str, va
                 " ON CONFLICT(account_id, as_of) DO UPDATE SET value_cents = excluded.value_cents",
                 (account_id, day, int(value_cents)),
             )
-    except sqlite3.IntegrityError as err:
+    except IntegrityError as err:
         raise ValueError(f"No account with id {account_id}.") from err
 
 

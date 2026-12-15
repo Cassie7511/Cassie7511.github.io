@@ -50,7 +50,7 @@ from typing import Any, Literal, Protocol
 from dotenv import dotenv_values
 from dotenv.parser import parse_stream  # what dotenv.set_key reads a .env with
 
-from money import db
+from money import account_settings, db
 
 Env = Literal["sandbox", "production", "demo"]  # demo: money/plaid_demo.py, never a PLAID_ENV
 ENVS = ("sandbox", "production")  # what PLAID_ENV may say; PlaidClient picks each one's plaid.Environment host
@@ -58,7 +58,13 @@ WORKSPACE_ENV: dict[str, str] = {"practice": "sandbox", "real": "production"}  #
 TIMEOUT = 20  # seconds, for every request but one
 INVESTMENTS_TRANSACTIONS_TIMEOUT = 120  # seconds: the first call can block for 1-2 minutes (Plaid)
 CLIENT_NAME = "Cassie's FinanceTracker"  # what Plaid's login page calls the app
-USER_ID = "local-user"  # one user, on one PC
+USER_ID = "local-user"  # Link's client_user_id without an account (MONEY_DB: tests, scratch DBs)
+
+
+def user_id() -> str:
+    """Link's client_user_id: the signed-in account's folder id (stable, and names no one), else USER_ID."""
+    return db.current_account() or USER_ID
+
 DAYS_REQUESTED = 730  # two years of history; Plaid only takes this when a bank is first connected
 NETWORK_MESSAGE = "Couldn't reach Plaid."
 UNEXPECTED_MESSAGE = "Plaid sent an answer the app couldn't read."
@@ -100,6 +106,14 @@ class KeyStatus:
     production: bool
 
 
+def _read_keys() -> dict[str, str | None]:
+    """The keys' lines: the signed-in account's (account_settings, written like a .env file), else
+    env_file()'s."""
+    if account_settings.active():
+        return dotenv_values(stream=io.StringIO(account_settings.get(account_settings.PLAID_KEYS) or ""))
+    return dotenv_values(env_file(), encoding="utf-8")
+
+
 def _value(values: dict[str, str | None], name: str) -> str:
     return (values.get(name) or "").strip()
 
@@ -125,8 +139,8 @@ def load_settings(env: str | None = None) -> Settings | None:
     With no `env` (MONEY_DB mode) it works as it always has: PLAID_ENV picks the environment,
     raising ValueError when it's neither sandbox nor production, and the secret is
     PLAID_SECRET_<ENV>. With `env` given (a workspace's), PLAID_ENV is never checked; it only
-    decides whether PLAID_SECRET counts (_secret)."""
-    values = dotenv_values(env_file(), encoding="utf-8")
+    decides whether PLAID_SECRET counts (_secret). Signed in to an account, its own keys."""
+    values = _read_keys()
     if env is None:
         env = _plaid_env(values)
         if env not in ENVS:
@@ -143,7 +157,7 @@ def load_settings(env: str | None = None) -> Settings | None:
 def key_status() -> KeyStatus:
     """Which keys env_file() holds, by the lookup load_settings(env) uses for each environment
     (PLAID_SECRET included). A bad PLAID_ENV is no error here."""
-    values = dotenv_values(env_file(), encoding="utf-8")
+    values = _read_keys()
     return KeyStatus(
         client_id=bool(_value(values, "PLAID_CLIENT_ID")),
         sandbox=bool(_secret(values, "sandbox")),
@@ -153,7 +167,7 @@ def key_status() -> KeyStatus:
 
 def save_keys(client_id: str = "", sandbox: str = "", production: str = "") -> None:
     """The Accounts page's keys form: write PLAID_CLIENT_ID, PLAID_SECRET_SANDBOX and
-    PLAID_SECRET_PRODUCTION into env_file(), making the file (and its folder) when it's missing.
+    PLAID_SECRET_PRODUCTION into the signed-in account's settings, or without one into env_file(), making the file (and its folder) when it's missing.
     Each value is stripped, and an empty one is skipped, so the value already there stays. The
     file's other lines (ANTHROPIC_API_KEY, comments) are kept. Nothing is logged or returned: the
     values are secrets.
@@ -166,6 +180,10 @@ def save_keys(client_id: str = "", sandbox: str = "", production: str = "") -> N
             (("PLAID_CLIENT_ID", client_id), ("PLAID_SECRET_SANDBOX", sandbox),
              ("PLAID_SECRET_PRODUCTION", production)) if value.strip()}
     if not keys:
+        return
+    if account_settings.active():  # the signed-in account's own keys, in its encrypted settings.db
+        text = account_settings.get(account_settings.PLAID_KEYS) or ""
+        account_settings.put(account_settings.PLAID_KEYS, _with_keys(text, keys))
         return
     path = env_file()
     if path.exists() and not os.access(path, os.W_OK):
@@ -317,7 +335,7 @@ class PlaidClient(Plaid):
             "client_name": CLIENT_NAME,
             "language": "en",
             "country_codes": [CountryCode("US")],
-            "user": LinkTokenCreateRequestUser(client_user_id=USER_ID),
+            "user": LinkTokenCreateRequestUser(client_user_id=user_id()),
             "hosted_link": LinkTokenCreateHostedLink(),
         }
         if access_token is not None:  # update mode: the Item keeps the products it has

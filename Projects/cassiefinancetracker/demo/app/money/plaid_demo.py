@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import os
 import re
-import sqlite3
 from contextlib import closing
 from datetime import date, timedelta
 from functools import cached_property
@@ -292,9 +291,9 @@ def is_demo_database(path: Path) -> bool:
     if not path.is_file():
         return False
     try:
-        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        with closing(db.open_raw(path, readonly=True)) as conn:
             row = conn.execute("SELECT 1 FROM meta WHERE key = ?", (DEMO_FINGERPRINT_KEY,)).fetchone()
-    except sqlite3.Error:  # not a database at all, or one without a meta table
+    except db.Error:  # not a database at all, or one without a meta table
         return False
     return row is not None
 

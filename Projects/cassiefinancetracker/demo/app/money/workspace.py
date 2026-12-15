@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from contextlib import closing
 from pathlib import Path
 
@@ -38,21 +37,23 @@ WORKSPACE_STATE = (
 
 
 def _has_accounts(path: Path) -> bool:
-    """Whether the database at `path` has at least one account. It's opened read-only, so a
-    missing file is never created; one that can't be read counts as none."""
+    """Whether the database at `path` has at least one account. It's opened read-only (with the
+    signed-in account's key when it's one of its files), so a missing file is never created; one
+    that can't be read counts as none."""
     if not path.is_file():
         return False
     try:
-        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        with closing(db.open_raw(path, db.key_for(path), readonly=True)) as conn:
             return conn.execute("SELECT 1 FROM accounts LIMIT 1").fetchone() is not None
-    except sqlite3.Error:  # not a database at all, or one without an accounts table
+    except db.Error:  # not a database at all, or one without an accounts table
         return False
 
 
 def default() -> str:
-    """The workspace a browser session starts in: Real once data/money.db has an account; else
+    """The workspace a browser session starts in: Real once its database (data/money.db, or the
+    account's) has an account; else
     Practice when a Sandbox key is filled in, so a new user starts on Plaid's test bank; else Real."""
-    if _has_accounts(db.REAL_DB_PATH):
+    if _has_accounts(db.workspace_path("real")):
         return "real"
     if plaid_client.key_status().sandbox:
         return "practice"
