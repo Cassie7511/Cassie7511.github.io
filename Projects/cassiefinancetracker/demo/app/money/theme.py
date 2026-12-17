@@ -736,11 +736,13 @@ def theme_toggle(mode: Mode) -> None:
 
 
 def kpi_tile(
-    label: str, value: str, color: str, note: str | None = None, *, small: bool = False, swatch: str | None = None
+    label: str, value: str, color: str, note: str | None = None, *, small: bool = False, swatch: str | None = None,
+    extra: str | None = None,
 ) -> str:
     """A stat tile. `small` is the compact second row; `swatch` puts a chart color's square before
-    the value, tying it to the slice or bar that wears that color."""
-    note_html = f'<div class="ns-kpi-note">{html.escape(note)}</div>' if note else ""
+    the value, tying it to the slice or bar that wears that color; `extra` is a second muted line
+    under the note (Spending's Money out)."""
+    note_html = "".join(f'<div class="ns-kpi-note">{html.escape(n)}</div>' for n in (note, extra) if n)
     swatch_html = (
         f'<span class="ns-kpi-swatch" aria-hidden="true" style="background:{html.escape(swatch)}"></span>'
         if swatch

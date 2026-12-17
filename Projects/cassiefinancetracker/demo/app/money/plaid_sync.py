@@ -38,6 +38,8 @@
   notes it (all but PRODUCT_NOT_READY), and the next sync asks again.
 - The tracking start (`tracking_from`, the meta key TRACKING_FROM that tools.start_tracking sets):
   nothing dated before it is stored, posted, pending or a deposit, and deposits are fetched from it.
+  A stored row Plaid later dates before it stays on the start day (tools.bring_back puts deposits
+  Plaid dated a day or two early there).
 - `sync_all` syncs every Item by its product. When one fails, Plaid's error code (or another
   error's class name) goes in `last_error` and the others still sync, unless Plaid couldn't be
   reached at all (NETWORK): then the rest aren't tried. `describe` turns the results into the
@@ -270,10 +272,13 @@ def _insert(conn: sqlite3.Connection, txn: dict, link: Link, batch_id: str, star
     ).rowcount)
 
 
-def _update(conn: sqlite3.Connection, txn: dict) -> bool:
+def _update(conn: sqlite3.Connection, txn: dict, start: date | None = None) -> bool:
     """A stored row Plaid changed: the rules look at it again, but a category already set stays
-    (the rules never overwrite the user's). False if it isn't stored."""
+    (the rules never overwrite the user's). A date before the tracking start (`start`) becomes the
+    start: a deposit tools.bring_back put there stays there. False if it isn't stored."""
     row_id, day, amount, description, category, confidence = _row(txn)
+    if start is not None and day < start:
+        day = start
     return bool(conn.execute(
         "UPDATE transactions SET date = ?, amount_cents = ?, raw_description = ?, plaid_category = ?,"
         " plaid_confidence = ?, rules_checked = 0 WHERE id = ?",
@@ -376,7 +381,7 @@ def sync_transactions(conn: sqlite3.Connection, plaid: Plaid, item: Item, today:
         for txn, link in posted(changes.added):
             added += _insert(conn, txn, link, batch_id, start)
         for txn, link in posted(changes.modified):
-            if _update(conn, txn):
+            if _update(conn, txn, start):
                 modified += 1
             else:  # not stored yet: it's new to us, cutover rules and all
                 added += _insert(conn, txn, link, batch_id, start)

@@ -1,6 +1,6 @@
 """Overview: net worth today, then income, rent & utilities, spending, money invested and the
 investments' value for a month or a longer period (3, 6 or 12 months, or all time), plus what the
-money was made of and how it moved: savings rate and other stats, the portfolio (its value against
+money was made of and how it moved: daily spending and other stats, the portfolio (its value against
 your deposits, then what it holds: a summary box and a tile per position), a breakdown (donut or bars, and a table of the transactions behind it),
 recurring charges, then top merchants (collapsed). Pending transactions count in the totals and charts
 from the day Plaid sees them (money/pending.py), and in net worth through the balances, once."""
@@ -38,8 +38,8 @@ EMPTY = "No transactions yet. Connect your bank with Plaid on the Accounts page.
 PERIOD_SETTING = "overview_period"  # remembered between visits (meta table)
 TILES = (
     ("Income", "income"),
+    ("Spending", "spending"),  # beside Income (the user's call 2026-12-17)
     ("Rent & utilities", "housing"),
-    ("Spending", "spending"),
     ("Invested", "investing"),  # money put into investments; Investment gains goes beside it
     ("Net", "net"),
 )
@@ -232,22 +232,13 @@ def money_columns(*names: str) -> dict:
 
 
 def small_tiles(kpis: analytics.Kpis, swatch: str | None) -> None:
-    rate = kpis.savings_rate
-    change = kpis.change
-    if change is None:
-        change_value, change_note = "—", "Nothing earlier to compare"
-    else:
-        average = "monthly average " if len(change.previous_months) > 1 else ""
-        change_value, change_note = f"{change.ratio:+.0%}", f"{average}vs {span(change.previous_months)}"
+    """The compact second row (savings rate and spending change dropped 2026-12-17, the user's call)."""
     tiles = (
-        ("Savings rate", f"{rate:.0%}" if rate is not None else "—",
-         "Net ÷ income" if rate is not None else "No income this period", None),
         ("Daily spending", fmt_money(kpis.daily_spending_cents),
          f"Average over {kpis.days} days" if kpis.days else None, None),
         ("Biggest category", kpis.biggest_category or "—",
          f"{fmt_money(kpis.biggest_cents)}, {kpis.biggest_share:.0%} of spending"
          if kpis.biggest_category else "No spending this period", swatch),
-        ("Spending change", change_value, change_note, None),
     )
     for col, (label, value, note, color) in zip(st.columns(len(tiles)), tiles):
         col.markdown(
@@ -613,11 +604,13 @@ tx = analytics.classified(df, cats)
 window_months = list(window.index)
 when = month_label(end) if period == "Month" else span(window_months)
 period_start = (pd.Period(window.index[0], freq="M") - 1).end_time.date()
+money_out = analytics.money_out_cents(tx, window_months)
 tiles = []
 for label, key in TILES:
     average = f"{fmt_money(round(int(sums[key]) / active_months))} a month" if period != "Month" else None
+    extra = f"Money out {fmt_money(money_out)}" if key == "spending" else None  # every dollar that left
     tiles.append((key, label, theme.kpi_tile(label, fmt_money(int(sums[key])), theme.current().series[key],
-                                             note=average)))
+                                             note=average, extra=extra)))
     if key == "investing":
         tiles.append(("gains", "Investment gains",
                       investment_gains_tile(accounts, snapshots, flows, period_start, period_end)))

@@ -26,7 +26,7 @@ import pandas as pd
 
 from money.categories import UNCATEGORIZED, Categories
 from money.rules import suggest_pattern
-from money.totals import active_months, classify_rows, fmt_money, month_range
+from money.totals import active_months, classify_rows, fmt_money
 
 TOP_N = 6  # named rows in a breakdown; the rest fold into Other
 OTHER = "Other"
@@ -351,13 +351,15 @@ def tile_items(key: str, tx: pd.DataFrame, months: list[str]) -> pd.DataFrame:
     return out
 
 
+def money_out_cents(tx: pd.DataFrame, months: list[str]) -> int:
+    """Every dollar that left in these months, as a positive number: the Net popup's Money out
+    (rent & utilities and spending, before refunds, which count as money in; money invested is
+    still yours, so it's left out, as it is from Net)."""
+    items = tile_items("net", tx, months)
+    return -int(items.loc[items["amount_cents"] < 0, "amount_cents"].sum())
+
+
 # --- extra KPIs --------------------------------------------------------------------------------
-
-
-def savings_rate(sums: pd.Series) -> float | None:
-    """Net ÷ income for the period (period_sum output); None without income."""
-    income = int(sums["income"])
-    return int(sums["net"]) / income if income > 0 else None
 
 
 def average_daily_spending(tx: pd.DataFrame, totals: pd.DataFrame, months: list[str]) -> tuple[int, int]:
@@ -377,48 +379,15 @@ def average_daily_spending(tx: pd.DataFrame, totals: pd.DataFrame, months: list[
 
 
 @dataclass(frozen=True)
-class Change:
-    ratio: float  # 0.25 = spending a quarter higher than before
-    previous_months: list[str]
-    previous_cents: int  # total spending in the previous window
-
-
-def previous_months(months: list[str]) -> list[str]:
-    """The same number of months, just before these."""
-    return month_range(pd.Period(months[0], freq="M") - 1, len(months))
-
-
-def spending_change(totals: pd.DataFrame, months: list[str]) -> Change | None:
-    """Spending vs the previous window of the same length, as monthly averages over the months with
-    data (so a window that starts before your first import compares fairly). None when there's
-    nothing earlier to compare with."""
-    if not months or not len(totals):
-        return None
-    before = previous_months(months)
-    now_active, before_active = active_months(totals, months), active_months(totals, before)
-    if not now_active or not before_active:
-        return None
-    now = int(totals.reindex(months, fill_value=0)["spending"].sum())
-    then = int(totals.reindex(before, fill_value=0)["spending"].sum())
-    if then <= 0:
-        return None
-    ratio = (now / len(now_active)) / (then / len(before_active)) - 1
-    return Change(ratio, before, then)
-
-
-@dataclass(frozen=True)
 class Kpis:
-    savings_rate: float | None
     daily_spending_cents: int
     days: int
     biggest_category: str | None
     biggest_cents: int
     biggest_share: float
-    change: Change | None
 
 
 def window_kpis(tx: pd.DataFrame, cats: Categories, totals: pd.DataFrame, months: list[str]) -> Kpis:
-    sums = totals.reindex(months, fill_value=0).sum()
     daily, days = average_daily_spending(tx, totals, months)
     spend = _spending(tx, months)
     by = spend.groupby("category")["cost"].sum()
@@ -426,13 +395,11 @@ def window_kpis(tx: pd.DataFrame, cats: Categories, totals: pd.DataFrame, months
     total = int(spend["cost"].sum())
     biggest = (str(by.index[0]), int(by.iloc[0])) if len(by) else (None, 0)
     return Kpis(
-        savings_rate=savings_rate(sums),
         daily_spending_cents=daily,
         days=days,
         biggest_category=biggest[0],
         biggest_cents=biggest[1],
         biggest_share=biggest[1] / total if total > 0 else 0.0,
-        change=spending_change(totals, months),
     )
 
 
