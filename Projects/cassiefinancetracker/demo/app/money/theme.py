@@ -20,7 +20,7 @@ import html
 import time
 from collections.abc import Sequence
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass
 from string import Template
 from typing import Any, Literal
@@ -648,6 +648,7 @@ def _look(mode: Mode) -> Look:
 LOOKS: dict[Mode, Look] = {mode: _look(mode) for mode in MODES}
 _MODE_STATE = "ns-theme"  # session state: the mode this run draws in, set by apply_theme
 _META_KEY = "theme"  # the database's meta table: the mode the user last picked
+_PICKED = "ns-theme-picked"  # session state: a toggle click's mode, until apply_theme stores it
 
 
 def current() -> Look:
@@ -690,11 +691,11 @@ def _sync_streamlit_theme(look: Look) -> bool:
 
 
 def _toggle(to: Mode) -> None:
-    """The toggle's click: store the other mode. The run the click starts switches to it."""
-    from money import db
-
-    with closing(db.connect()) as conn, conn:
-        db.set_meta(conn, _META_KEY, to)
+    """The toggle's click: note the other mode; apply_theme stores it in the run the click starts.
+    Not stored here: a click handler runs before app.py, so before login_ui.gate() has made the
+    signed-in account's database this run's, and it wrote to the plain data/money.db instead (the
+    toggle did nothing on the live app, 2026-12-17)."""
+    st.session_state[_PICKED] = to
 
 
 def early_css() -> None:
@@ -715,6 +716,11 @@ def apply_theme(conn) -> None:
     yet (just after the toggle, or the first run after a restart in light mode) it sets it and
     reruns at once: Streamlit sends its theme at the start of a run, so only the next run carries it,
     and early_css with it."""
+    from money import db
+
+    if (picked := st.session_state.pop(_PICKED, None)) in MODES:
+        with conn:
+            db.set_meta(conn, _META_KEY, picked)
     look = LOOKS[stored_mode(conn)]
     if _sync_streamlit_theme(look):
         st.rerun()
