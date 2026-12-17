@@ -284,8 +284,8 @@ def items_dataframe(items: pd.DataFrame, key: str, height: int | str = "auto") -
     """breakdown_items' rows as a table: real dates and numbers, so a header click sorts them right."""
     frame = pd.DataFrame({
         "Date": items["date"].dt.date,
+        "Amount": items["amount_cents"] / 100,  # beside the date (the user's call 2026-12-17)
         "Merchant": items["merchant"],
-        "Amount": items["amount_cents"] / 100,  # before Category: it's the one to keep in sight when narrow
         "Category": items["category"],
     })
     st.dataframe(
